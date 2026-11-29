@@ -15,6 +15,11 @@
 //     INTERNAL for failures inside git-svc. INTERNAL errors never contain
 //     file paths or other internal details.
 //   - Domain events (RepositoryCreated, ...) are defined in events.proto.
+//   - Page tokens of list RPCs are opaque: do not parse or build them. They
+//     are encoded, not encrypted, and hold the position after the last item
+//     of their page (for example its name). So pass a token on only to
+//     someone who may see every item of that page; a caller that filters a
+//     page before showing it must not forward the token.
 //
 // Git clients do not use this API: `git clone`, `git fetch` and `git push`
 // go through the gateway to git-svc's smart HTTP port, not gRPC

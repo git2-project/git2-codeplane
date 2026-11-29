@@ -168,7 +168,8 @@ type ListBranchesRequest struct {
 	PageSize int32 `protobuf:"varint,3,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Token from a previous response's next_page_token, to get the next
 	// page. Empty for the first page. Tokens are opaque, and valid only with
-	// the same repository_id.
+	// the same repository_id. A token names the last ref of its page; see
+	// the page token convention in repository.proto.
 	PageToken     string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

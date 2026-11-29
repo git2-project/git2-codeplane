@@ -73,7 +73,8 @@ message ListBranchesRequest {
 
   // Token from a previous response's next_page_token, to get the next
   // page. Empty for the first page. Tokens are opaque, and valid only with
-  // the same repository_id.
+  // the same repository_id. A token names the last ref of its page; see
+  // the page token convention in repository.proto.
   string page_token = 4;
 }
 

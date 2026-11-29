@@ -84,7 +84,8 @@ message ListAllRepositoriesRequest {
 
   // Token from a previous response's next_page_token, to get the next
   // page. Empty for the first page. Tokens are opaque: do not parse or
-  // build them.
+  // build them. A token holds the ID of the last repository of its page;
+  // see the page token convention in repository.proto.
   string page_token = 2;
 }
 

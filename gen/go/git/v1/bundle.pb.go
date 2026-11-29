@@ -37,7 +37,8 @@ type ListAllRepositoriesRequest struct {
 	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Token from a previous response's next_page_token, to get the next
 	// page. Empty for the first page. Tokens are opaque: do not parse or
-	// build them.
+	// build them. A token holds the ID of the last repository of its page;
+	// see the page token convention in repository.proto.
 	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

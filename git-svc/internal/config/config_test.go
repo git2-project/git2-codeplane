@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // dsn has no password, so it is not a credential.
@@ -38,6 +39,7 @@ func TestParse(t *testing.T) {
 				PostgresMaxConns: DefaultPostgresMaxConns,
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
+				OutboxRetention:  DefaultOutboxRetention,
 			},
 		},
 		{
@@ -51,6 +53,7 @@ func TestParse(t *testing.T) {
 				e[EnvLogLevel] = "debug"
 				e[EnvStorageRoot] = root + string(filepath.Separator) + "sub" + string(filepath.Separator) + ".."
 				e[EnvEventSinks] = "ci-svc:9090=git.v1.RepositoryPushed"
+				e[EnvOutboxRetention] = "30d"
 				return e
 			},
 			want: Config{
@@ -62,6 +65,7 @@ func TestParse(t *testing.T) {
 				Dev:              true,
 				LogLevel:         slog.LevelDebug,
 				EventSinks:       []EventSink{{Addr: "ci-svc:9090", Types: []string{"git.v1.RepositoryPushed"}}},
+				OutboxRetention:  30 * 24 * time.Hour,
 			},
 		},
 		{
@@ -78,6 +82,7 @@ func TestParse(t *testing.T) {
 				PostgresMaxConns: DefaultPostgresMaxConns,
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
+				OutboxRetention:  DefaultOutboxRetention,
 			},
 		},
 		{
@@ -104,9 +109,10 @@ func TestParse(t *testing.T) {
 				e[EnvDev] = "maybe"
 				e[EnvLogLevel] = "loud"
 				e[EnvEventSinks] = "ci-svc"
+				e[EnvOutboxRetention] = "a week"
 				return e
 			},
-			wantErr: []string{EnvGRPCAddr, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+			wantErr: []string{EnvGRPCAddr, EnvOutboxRetention, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
 		},
 		{
 			name: "max conns too large",
@@ -226,5 +232,28 @@ func TestParseEventSinks(t *testing.T) {
 				t.Errorf("parseEventSinks() = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseRetention(t *testing.T) {
+	for _, tt := range []struct {
+		in   string
+		want time.Duration // 0 means an error
+	}{
+		{"7d", 7 * 24 * time.Hour},
+		{"1d", 24 * time.Hour},
+		{"36h", 36 * time.Hour},
+		{"90m", 90 * time.Minute},
+		{"30m", 0},
+		{"0d", 0},
+		{"-1d", 0},
+		{"1.5d", 0},
+		{"7", 0},
+		{"week", 0},
+	} {
+		got, err := parseRetention(tt.in)
+		if (err != nil) != (tt.want == 0) || got != tt.want {
+			t.Errorf("parseRetention(%q) = %v, %v; want %v", tt.in, got, err, tt.want)
+		}
 	}
 }

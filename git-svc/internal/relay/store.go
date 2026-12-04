@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +25,24 @@ const markSQL = `
 UPDATE git_svc.outbox
 SET published_at = now()
 WHERE id = ANY($1) AND published_at IS NULL`
+
+// deletePublishedSQL deletes one batch of delivered rows, in ID order after
+// the last ID of the batch before. It walks the primary key, so it needs no
+// index on published_at: delivered rows are about as old as their IDs, and
+// each batch starts where the one before stopped. Pending rows have a NULL
+// published_at and never match.
+const deletePublishedSQL = `
+WITH doomed AS (
+	SELECT id
+	FROM git_svc.outbox
+	WHERE id > $1 AND published_at < $2
+	ORDER BY id
+	LIMIT $3
+)
+DELETE FROM git_svc.outbox AS o
+USING doomed
+WHERE o.id = doomed.id
+RETURNING o.id`
 
 // PGStore is the Store over git_svc.outbox. Each method is one statement,
 // so no transaction is held while the relay waits for subscribers.
@@ -59,4 +78,21 @@ func (s *PGStore) MarkPublished(ctx context.Context, ids []int64) error {
 		return fmt.Errorf("update outbox: %w", err)
 	}
 	return nil
+}
+
+// DeletePublished implements PruneStore.
+func (s *PGStore) DeletePublished(ctx context.Context, cutoff time.Time, afterID int64, limit int) (int, int64, error) {
+	rows, err := s.pool.Query(ctx, deletePublishedSQL, afterID, cutoff, limit)
+	if err != nil {
+		return 0, afterID, fmt.Errorf("delete from outbox: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return 0, afterID, fmt.Errorf("delete from outbox: %w", err)
+	}
+	last := afterID
+	for _, id := range ids {
+		last = max(last, id)
+	}
+	return len(ids), last, nil
 }

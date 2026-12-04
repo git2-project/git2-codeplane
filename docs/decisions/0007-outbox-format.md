@@ -32,4 +32,4 @@ git-svc publishes domain events (`events.proto`) with a transactional outbox: th
 - An event exists if and only if its change was committed. Delivery is at least once, so consumers must be idempotent and use `event_id`.
 - `id` values come from a sequence and are assigned before commit. A transaction that commits later can therefore hold a smaller `id` than one already published, and rolled-back transactions leave gaps. The relay must not assume that `id` order is commit order, nor that there are no gaps.
 - Renaming a field in `events.proto` breaks consumers even though it is wire-compatible for gRPC, because JSON uses field names. `buf breaking` (FILE rules) catches renames.
-- The table grows without bound until the relay (W2) and a cleanup of delivered rows exist.
+- The table grew without bound until the relay (W2) and a cleanup of delivered rows existed. Since #16, delivered rows are deleted after `GIT2_GITSVC_OUTBOX_RETENTION` (ADR 0014).

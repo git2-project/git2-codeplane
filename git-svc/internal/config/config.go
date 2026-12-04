@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/outbox"
 )
@@ -28,6 +29,7 @@ const (
 	EnvDev              = "GIT2_GITSVC_DEV"
 	EnvLogLevel         = "GIT2_GITSVC_LOG_LEVEL"
 	EnvEventSinks       = "GIT2_GITSVC_EVENT_SINKS"
+	EnvOutboxRetention  = "GIT2_GITSVC_OUTBOX_RETENTION"
 )
 
 // Defaults used when a variable is unset.
@@ -35,6 +37,8 @@ const (
 	DefaultGRPCAddr         = ":9090"
 	DefaultHTTPAddr         = ":9080"
 	DefaultPostgresMaxConns = 10
+	// DefaultOutboxRetention keeps delivered events a week (ADR 0014).
+	DefaultOutboxRetention = 7 * 24 * time.Hour
 )
 
 // Config is the validated runtime configuration of git-svc.
@@ -59,6 +63,9 @@ type Config struct {
 	// EventSinks are the consumers the event relay delivers to (ADR 0014).
 	// Empty means the relay does not run and events stay in the outbox.
 	EventSinks []EventSink
+	// OutboxRetention is how long a delivered event stays in the outbox
+	// before it is deleted (ADR 0014). Pending events are never deleted.
+	OutboxRetention time.Duration
 }
 
 // EventSink is one consumer of git-svc's events: a service that serves
@@ -84,6 +91,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		HTTPAddr:         DefaultHTTPAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		LogLevel:         slog.LevelInfo,
+		OutboxRetention:  DefaultOutboxRetention,
 	}
 	var errs []error
 
@@ -139,6 +147,15 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 
+	if v, ok := lookup(EnvOutboxRetention); ok && v != "" {
+		d, err := parseRetention(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", EnvOutboxRetention, err))
+		} else {
+			cfg.OutboxRetention = d
+		}
+	}
+
 	if v, ok := lookup(EnvEventSinks); ok && strings.TrimSpace(v) != "" {
 		sinks, err := parseEventSinks(v)
 		if err != nil {
@@ -148,6 +165,28 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	return cfg, errors.Join(errs...)
+}
+
+// parseRetention reads a whole number of days such as "7d", or a Go
+// duration such as "36h". It must be at least one hour.
+func parseRetention(v string) (time.Duration, error) {
+	var d time.Duration
+	if days, ok := strings.CutSuffix(v, "d"); ok {
+		n, err := strconv.Atoi(days)
+		if err != nil || n < 1 || n > 3650 {
+			return 0, fmt.Errorf("want days from 1d to 3650d, or a duration such as 36h, got %q", v)
+		}
+		d = time.Duration(n) * 24 * time.Hour
+	} else {
+		var err error
+		if d, err = time.ParseDuration(v); err != nil {
+			return 0, fmt.Errorf("want days such as 7d or a duration such as 36h, got %q", v)
+		}
+	}
+	if d < time.Hour {
+		return 0, fmt.Errorf("must be at least 1h, got %q", v)
+	}
+	return d, nil
 }
 
 // parseEventSinks reads a comma-separated list of consumers, each

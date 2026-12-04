@@ -96,6 +96,10 @@ type BundleServiceClient interface {
 	//   - ALREADY_EXISTS: the repository already has its files, for example
 	//     from an earlier RestoreBundle whose answer was lost. Nothing was
 	//     changed; a restore can count it as done.
+	//   - RESOURCE_EXHAUSTED: the bundle is larger than git-svc's restore
+	//     limit (GIT2_GITSVC_MAX_RESTORE_SIZE, 10 GiB by default); the message
+	//     names the limit. git-svc stops reading at the limit and keeps
+	//     nothing. Raise the limit and send the bundle again.
 	RestoreBundle(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[RestoreBundleRequest, RestoreBundleResponse], error)
 }
 
@@ -213,6 +217,10 @@ type BundleServiceServer interface {
 	//   - ALREADY_EXISTS: the repository already has its files, for example
 	//     from an earlier RestoreBundle whose answer was lost. Nothing was
 	//     changed; a restore can count it as done.
+	//   - RESOURCE_EXHAUSTED: the bundle is larger than git-svc's restore
+	//     limit (GIT2_GITSVC_MAX_RESTORE_SIZE, 10 GiB by default); the message
+	//     names the limit. git-svc stops reading at the limit and keeps
+	//     nothing. Raise the limit and send the bundle again.
 	RestoreBundle(grpc.ClientStreamingServer[RestoreBundleRequest, RestoreBundleResponse]) error
 	mustEmbedUnimplementedBundleServiceServer()
 }

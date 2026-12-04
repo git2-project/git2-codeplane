@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
@@ -160,18 +159,28 @@ func (s *Service) readCommit(ctx context.Context, dir, sha string) (Commit, erro
 	return commits[0], nil
 }
 
-// resolveCommit turns a full or short SHA into the full SHA of a commit.
+// resolveCommit turns a full or short SHA into the full SHA of a commit. It
+// decides by git's exit codes and output, never by its messages, which a git
+// release may reword.
 func (s *Service) resolveCommit(ctx context.Context, dir, sha string) (string, error) {
-	// Without --quiet, so that git says when a short SHA is ambiguous.
-	out, err := s.git.Run(ctx, dir, "rev-parse", "--verify", sha+"^{commit}")
-	var gitErr *gitcmd.Error
-	switch {
-	case err == nil:
-		return strings.TrimSpace(string(out)), nil
-	case errors.As(err, &gitErr) && strings.Contains(gitErr.Stderr, "is ambiguous"):
-		return "", invalid("sha", "matches more than one commit; give more characters")
-	case errors.As(err, &gitErr) && strings.Contains(gitErr.Stderr, "Needed a single revision"):
-		return "", ErrCommitNotFound
+	// When a commit and other objects share the prefix, git picks the
+	// commit, as ^{commit} asks.
+	full, ok, err := s.revParse(ctx, dir, sha+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("resolve commit: %w", err)
 	}
-	return "", fmt.Errorf("resolve commit: %w", err)
+	if ok {
+		return full, nil
+	}
+	// No single commit: either several objects share the prefix and none
+	// wins, or no commit has it. --disambiguate lists every object with the
+	// prefix, one per line.
+	out, err := s.git.Run(ctx, dir, "rev-parse", "--disambiguate="+sha)
+	if err != nil {
+		return "", fmt.Errorf("list objects with prefix: %w", err)
+	}
+	if strings.Count(string(out), "\n") >= 2 {
+		return "", invalid("sha", "matches more than one object; give more characters")
+	}
+	return "", ErrCommitNotFound
 }

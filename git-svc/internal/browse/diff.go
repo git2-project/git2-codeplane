@@ -201,7 +201,7 @@ func (s *Service) diffPatches(ctx context.Context, dir string, trees []string, c
 	defer cancel()
 	stop, stopGit := context.WithCancel(ctx)
 	defer stopGit()
-	split := &patchSplitter{want: want, stop: stopGit, atStart: true}
+	split := &patchSplitter{want: want, limit: patchBudget(changes), stop: stopGit, atStart: true}
 	// core.quotePath=false keeps non-ASCII paths unquoted in the headers; see
 	// quotePath for the rest.
 	args := append(append([]string{"-c", "core.quotePath=false", "diff-tree", "-p", "--no-color"}, diffArgs...), trees...)
@@ -264,14 +264,26 @@ const (
 	lineHunk                   // a line of the hunks
 )
 
+// patchBudget returns how many bytes of patches a diff of changes keeps in
+// all: maxTotalPatch, or less when the files' paths take more than
+// maxDiffBytes - maxTotalPatch.
+func patchBudget(changes []change) int {
+	paths := 0
+	for _, c := range changes {
+		paths += len(c.OldPath) + len(c.NewPath)
+	}
+	return max(0, min(maxTotalPatch, maxDiffBytes-paths))
+}
+
 // patchSplitter receives the output of `git diff-tree -p` and splits it
 // into sections at the lines that start with "diff --git ", which a patch
 // line never does (those start with " ", "+", "-", "\" or "@@"). It keeps
-// at most maxFilePatch bytes of hunks per section and maxTotalPatch in
-// all, and stops git as soon as it has want sections or reaches the total
-// limit. Memory stays bounded however long the lines are.
+// at most maxFilePatch bytes of hunks per section and limit in all, and
+// stops git as soon as it has want sections or reaches the total limit.
+// Memory stays bounded however long the lines are.
 type patchSplitter struct {
 	want     int
+	limit    int // bytes of hunks kept in all, at most maxTotalPatch
 	stop     context.CancelFunc
 	sections []*section
 	total    int  // bytes of hunks kept
@@ -356,7 +368,7 @@ func (p *patchSplitter) emit(seg []byte) {
 		if cur.truncated {
 			return
 		}
-		perFile, overall := len(cur.hunks)+len(seg) > maxFilePatch, p.total+len(seg) > maxTotalPatch
+		perFile, overall := len(cur.hunks)+len(seg) > maxFilePatch, p.total+len(seg) > p.limit
 		if perFile || overall {
 			// The file's patch is left out, and its bytes free up room.
 			p.total -= len(cur.hunks)

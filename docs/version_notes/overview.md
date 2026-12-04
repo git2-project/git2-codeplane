@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `GetCommit` and `CompareRefs` keep patches up to 256 KiB per file and 2 MiB per commit (were 64 KiB and 1 MiB); very long paths leave less room for patches, so the answer stays under gRPC's 4 MiB. Dash: check the diff view with larger patches. | Dash | 🟠 Action |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

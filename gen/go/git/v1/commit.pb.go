@@ -1393,8 +1393,8 @@ type FileDiff struct {
 	Deletions int32 `protobuf:"varint,5,opt,name=deletions,proto3" json:"deletions,omitempty"`
 	// True when git treats the file as binary; there is no patch then.
 	Binary bool `protobuf:"varint,6,opt,name=binary,proto3" json:"binary,omitempty"`
-	// True when the patch was too large to return (over 64 KiB, or over the
-	// commit's 1 MiB in total); patch is empty then.
+	// True when the patch was too large to return (over 256 KiB, or past
+	// the commit's limit of 2 MiB in total); patch is empty then.
 	Truncated bool `protobuf:"varint,7,opt,name=truncated,proto3" json:"truncated,omitempty"`
 	// The unified diff hunks of this file, starting at the first "@@" line:
 	// without the "diff --git", "index", "---" and "+++" header lines. Empty

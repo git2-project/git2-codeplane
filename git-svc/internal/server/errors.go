@@ -26,9 +26,12 @@ import (
 func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 	var invalid *repo.ValidationError
 	var refusal *merge.Refusal
+	var tooLarge *repo.TooLargeError
 	switch {
 	case errors.As(err, &invalid):
 		return status.Error(codes.InvalidArgument, invalid.Error())
+	case errors.As(err, &tooLarge):
+		return status.Error(codes.ResourceExhausted, tooLarge.Error())
 	case errors.As(err, &refusal):
 		return refusalStatus(ctx, log, refusal)
 	case errors.Is(err, repo.ErrNotFound):

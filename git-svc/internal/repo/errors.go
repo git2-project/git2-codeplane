@@ -2,6 +2,7 @@ package repo
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -21,6 +22,17 @@ var (
 	// on disk.
 	ErrFilesExist = errors.New("repository files already exist")
 )
+
+// TooLargeError is returned by RestoreBundle for a bundle larger than the
+// restore limit (GIT2_GITSVC_MAX_RESTORE_SIZE, ADR 0015). Its message is safe
+// to show to API clients.
+type TooLargeError struct {
+	Limit int64 // bytes
+}
+
+func (e *TooLargeError) Error() string {
+	return fmt.Sprintf("the bundle is larger than the restore limit of %d bytes (GIT2_GITSVC_MAX_RESTORE_SIZE)", e.Limit)
+}
 
 // ValidationError says which input field is invalid and why. Its message
 // is safe to show to API clients: it never repeats the rejected value.

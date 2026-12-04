@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `BundleService` moved to a port of its own, `:9091` (`GIT2_GITSVC_BACKUP_ADDR`; empty turns it off); `:9090` answers `UNIMPLEMENTED` for it. Nobody called it over the network yet. Deploy: dial `git-svc:9091` for backups and restores, and open that port to them alone. | Deploy | 🟠 Action |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

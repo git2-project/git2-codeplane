@@ -124,7 +124,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
 - **Errors.**
   - Wrap with context: `fmt.Errorf("create repository: %w", err)`.
   - Domain errors are sentinels, checked with `errors.Is` and `errors.As`.
-  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS` or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
+  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
   - A database fault is `INTERNAL` or `UNAVAILABLE`, never `UNAUTHENTICATED`.
 - **SQL.**
   - Schema-qualify every table (`git_svc.repositories`); never rely on `search_path`.

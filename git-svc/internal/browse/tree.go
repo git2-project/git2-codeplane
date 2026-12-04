@@ -104,32 +104,31 @@ func (s *Service) GetTree(ctx context.Context, id uuid.UUID, ref, dirPath string
 			return Tree{}, invalid("path", "is a file, not a directory")
 		}
 	}
-	out, err := s.git.Run(ctx, r.dir, "ls-tree", "-z", "--long", treeish)
+	// git prints the directory in its own order, while the answer puts
+	// directories first: an entry git prints last can come first. So every
+	// entry is looked at, but only those that can still be among the first
+	// maxTreeEntries are kept.
+	sel := treeSelector{limit: maxTreeEntries}
+	err = s.streamRecords(ctx, r.dir, func(rec []byte) error {
+		e, err := parseLsTreeRecord(string(rec), false)
+		if err != nil {
+			return err
+		}
+		e.Path = clean(path.Join(dirPath, e.Name))
+		e.Name = clean(e.Name)
+		sel.add(e)
+		return nil
+	}, "ls-tree", "-z", treeish)
 	if err != nil {
 		return Tree{}, fmt.Errorf("list directory: %w", err)
 	}
-	entries, err := parseLsTree(out)
-	if err != nil {
+	entries, truncated := sel.result()
+	// Sizes only for the entries in the answer: ls-tree --long reads them
+	// for every entry, which takes most of the time in a large directory.
+	if err := s.fillSizes(ctx, r.dir, entries); err != nil {
 		return Tree{}, err
 	}
-	for i := range entries {
-		entries[i].Path = clean(path.Join(dirPath, entries[i].Name))
-		entries[i].Name = clean(entries[i].Name)
-	}
-	// Directories first, then by name in byte order.
-	slices.SortFunc(entries, func(a, b TreeEntry) int {
-		if (a.Type == EntryDirectory) != (b.Type == EntryDirectory) {
-			if a.Type == EntryDirectory {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	tree := Tree{Ref: res.ref, CommitSHA: res.commit, Path: dirPath, Entries: entries}
-	if len(entries) > maxTreeEntries {
-		tree.Entries, tree.Truncated = entries[:maxTreeEntries], true
-	}
+	tree := Tree{Ref: res.ref, CommitSHA: res.commit, Path: dirPath, Entries: entries, Truncated: truncated}
 
 	if tree.LastCommit, err = s.lastCommit(ctx, r.dir, res.commit, dirPath); err != nil {
 		return Tree{}, err
@@ -265,30 +264,122 @@ func (s *Service) lookup(ctx context.Context, dir, commit, p string) (TreeEntry,
 	return TreeEntry{}, ErrPathNotFound
 }
 
-// parseLsTree parses `git ls-tree -z --long`: one
-// "<mode> <type> <sha> <size>\t<name>" record per entry, each followed by
-// a NUL. Names are returned as git printed them.
+// treeSelector keeps the entries that can still be among the first limit
+// of a directory listing, directories first and then by name, while git
+// prints the directory in its own order. Memory stays at about four times
+// limit entries, whatever the directory's size.
+type treeSelector struct {
+	limit       int
+	total       int
+	dirs, other []TreeEntry
+}
+
+func (t *treeSelector) add(e TreeEntry) {
+	t.total++
+	if e.Type == EntryDirectory {
+		t.dirs = keepFirst(append(t.dirs, e), t.limit, 2*t.limit)
+	} else {
+		t.other = keepFirst(append(t.other, e), t.limit, 2*t.limit)
+	}
+}
+
+// result returns the first limit entries, directories first and then by
+// name, and whether there were more.
+func (t *treeSelector) result() ([]TreeEntry, bool) {
+	dirs := keepFirst(t.dirs, t.limit, 0)
+	other := keepFirst(t.other, t.limit, 0)
+	entries := append(dirs, other...)
+	if len(entries) > t.limit {
+		entries = entries[:t.limit]
+	}
+	return entries, t.total > t.limit
+}
+
+// keepFirst sorts entries by name and cuts them to limit once there are
+// more than slack of them; with slack 0 it always does.
+func keepFirst(entries []TreeEntry, limit, slack int) []TreeEntry {
+	if len(entries) <= slack {
+		return entries
+	}
+	slices.SortFunc(entries, func(a, b TreeEntry) int { return strings.Compare(a.Name, b.Name) })
+	if len(entries) > limit {
+		clear(entries[limit:])
+		entries = entries[:limit]
+	}
+	return entries
+}
+
+// fillSizes sets the Size of the files and symlinks among entries, which
+// parseLsTreeRecord left at -1 without --long, with one git cat-file.
+func (s *Service) fillSizes(ctx context.Context, dir string, entries []TreeEntry) error {
+	var shas strings.Builder
+	var want []int
+	for i, e := range entries {
+		if e.Type == EntryFile || e.Type == EntrySymlink {
+			shas.WriteString(e.SHA + "\n")
+			want = append(want, i)
+		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.listTimeout)
+	defer cancel()
+	var out bytes.Buffer
+	err := s.git.Stream(ctx, gitcmd.StreamOptions{Dir: dir, Stdin: strings.NewReader(shas.String()), Stdout: &out},
+		"cat-file", "--batch-check=%(objectname) %(objectsize)")
+	if err != nil {
+		return fmt.Errorf("read sizes: %w", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != len(want) {
+		return fmt.Errorf("git cat-file printed %d sizes for %d objects", len(lines), len(want))
+	}
+	for k, i := range want {
+		sha, size, _ := strings.Cut(lines[k], " ")
+		n, err := strconv.ParseInt(size, 10, 64)
+		if sha != entries[i].SHA || err != nil {
+			return fmt.Errorf("unexpected git cat-file output: %q", lines[k])
+		}
+		entries[i].Size = n
+	}
+	return nil
+}
+
+// parseLsTree parses `git ls-tree -z --long`, a few entries at most (see
+// lookup): one record per entry, each followed by a NUL.
 func parseLsTree(out []byte) ([]TreeEntry, error) {
 	records := strings.Split(string(out), "\x00")
 	records = records[:len(records)-1] // after the last NUL
 	entries := make([]TreeEntry, 0, len(records))
 	for _, rec := range records {
-		meta, name, ok := strings.Cut(rec, "\t")
-		f := strings.Fields(meta)
-		if !ok || len(f) != 4 {
-			return nil, fmt.Errorf("unexpected git ls-tree output: %q", rec)
-		}
-		e := TreeEntry{Name: name, Mode: f[0], SHA: f[2], Type: entryType(f[0]), Size: -1}
-		if e.Type == EntryFile || e.Type == EntrySymlink {
-			size, err := strconv.ParseInt(f[3], 10, 64)
-			if err != nil {
-				return nil, fmt.Errorf("unexpected size in git ls-tree output: %q", rec)
-			}
-			e.Size = size
+		e, err := parseLsTreeRecord(rec, true)
+		if err != nil {
+			return nil, err
 		}
 		entries = append(entries, e)
 	}
 	return entries, nil
+}
+
+// parseLsTreeRecord parses one record of `git ls-tree -z`:
+// "<mode> <type> <sha>\t<name>", with " <size>" before the tab when long is
+// true. The name is returned as git printed it. Without long, Size is -1.
+func parseLsTreeRecord(rec string, long bool) (TreeEntry, error) {
+	meta, name, ok := strings.Cut(rec, "\t")
+	f := strings.Fields(meta)
+	if want := 3; long && len(f) != want+1 || !long && len(f) != want || !ok {
+		return TreeEntry{}, fmt.Errorf("unexpected git ls-tree output: %q", rec)
+	}
+	e := TreeEntry{Name: name, Mode: f[0], SHA: f[2], Type: entryType(f[0]), Size: -1}
+	if long && (e.Type == EntryFile || e.Type == EntrySymlink) {
+		size, err := strconv.ParseInt(f[3], 10, 64)
+		if err != nil {
+			return TreeEntry{}, fmt.Errorf("unexpected size in git ls-tree output: %q", rec)
+		}
+		e.Size = size
+	}
+	return e, nil
 }
 
 func entryType(mode string) EntryType {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -54,85 +55,130 @@ type change struct {
 var diffArgs = []string{"-r", "-M", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"}
 
 // diffFiles lists the files that differ between trees (two tree-ish, or
-// "--root" and a commit), with their line counts, in git's order.
-func (s *Service) diffFiles(ctx context.Context, dir string, trees []string) ([]change, DiffStats, error) {
+// "--root" and a commit), with their line counts, in git's order. It keeps
+// the first keep files and only counts the others, so a commit that touches
+// very many files costs time but not memory; stats are totals over all of
+// them, and truncated tells whether files were left out.
+func (s *Service) diffFiles(ctx context.Context, dir string, trees []string, keep int) (kept []change, stats DiffStats, truncated bool, err error) {
+	p := diffFilesParser{keep: keep}
 	args := append(append([]string{"diff-tree", "-z", "--raw", "--numstat"}, diffArgs...), trees...)
-	out, err := s.git.Run(ctx, dir, args...)
-	if err != nil {
-		return nil, DiffStats{}, fmt.Errorf("list changed files: %w", err)
+	if err := s.streamRecords(ctx, dir, p.record, args...); err != nil {
+		return nil, DiffStats{}, false, fmt.Errorf("list changed files: %w", err)
 	}
-	changes, err := parseDiffFiles(out)
-	if err != nil {
-		return nil, DiffStats{}, err
+	if err := p.finish(); err != nil {
+		return nil, DiffStats{}, false, err
 	}
-	stats := DiffStats{FilesChanged: len(changes)}
-	for _, c := range changes {
-		stats.Additions += c.Additions
-		stats.Deletions += c.Deletions
-	}
-	return changes, stats, nil
+	return p.kept, p.stats, p.raws > keep, nil
 }
 
-// parseDiffFiles parses `git diff-tree -z --raw --numstat`. Each file has a
-// raw record (":<mode> <mode> <sha> <sha> <status>", then one path, or two
-// for a rename) and a numstat record ("<added>\t<deleted>\t<path>", or
-// "<added>\t<deleted>\t" and two paths for a rename), in the same order.
+// parseDiffFiles parses the whole output of `git diff-tree -z --raw
+// --numstat` at once; diffFiles streams it through the same parser.
 func parseDiffFiles(out []byte) ([]change, error) {
-	tokens := strings.Split(string(out), "\x00")
-	tokens = tokens[:len(tokens)-1] // after the last NUL
-	var raws []change
-	var counts [][2]int // -1 for binary
-	for i := 0; i < len(tokens); {
-		tok := tokens[i]
-		if meta, ok := strings.CutPrefix(tok, ":"); ok {
-			f := strings.Fields(meta)
-			if len(f) != 5 || f[4] == "" {
-				return nil, fmt.Errorf("unexpected git diff-tree record: %q", tok)
-			}
-			paths := 1
-			if f[4][0] == 'R' || f[4][0] == 'C' {
-				paths = 2
-			}
-			if i+paths >= len(tokens) {
-				return nil, fmt.Errorf("truncated git diff-tree record: %q", tok)
-			}
-			raws = append(raws, newChange(f[4][0], tokens[i+1:i+1+paths]))
-			i += 1 + paths
+	p := diffFilesParser{keep: math.MaxInt}
+	for _, rec := range bytes.SplitAfter(out, []byte{0}) {
+		if len(rec) == 0 {
 			continue
 		}
-		added, rest, ok1 := strings.Cut(tok, "\t")
-		deleted, p, ok2 := strings.Cut(rest, "\t")
-		if !ok1 || !ok2 {
-			return nil, fmt.Errorf("unexpected git diff-tree record: %q", tok)
+		if rec[len(rec)-1] != 0 {
+			return nil, fmt.Errorf("git diff-tree output does not end with a NUL: %q", rec)
 		}
-		i++
-		if p == "" { // a rename: the two paths follow
-			if i += 2; i > len(tokens) {
-				return nil, fmt.Errorf("truncated git diff-tree record: %q", tok)
+		if err := p.record(rec[:len(rec)-1]); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.finish(); err != nil {
+		return nil, err
+	}
+	return p.kept, nil
+}
+
+// diffFilesParser reads `git diff-tree -z --raw --numstat` record by record.
+// Each file has a raw record (":<mode> <mode> <sha> <sha> <status>", then
+// one path, or two for a rename), and git prints all of them before the
+// numstat records ("<added>\t<deleted>\t<path>", or "<added>\t<deleted>\t"
+// and two paths for a rename), in the same order. Paths are records of
+// their own, so they are read by position, never by their content.
+type diffFilesParser struct {
+	keep    int
+	kept    []change
+	stats   DiffStats
+	raws    int // raw records seen
+	counted int // numstat records seen
+
+	status byte     // the raw record whose paths come next
+	paths  []string // its paths so far
+	want   int      // paths still to come: of a raw record, or skipped after a numstat
+	inRaw  bool     // the paths that come next belong to a raw record
+}
+
+// record handles one NUL-terminated record.
+func (p *diffFilesParser) record(rec []byte) error {
+	if p.want > 0 {
+		p.want--
+		if p.inRaw && p.raws <= p.keep {
+			p.paths = append(p.paths, string(rec))
+			if p.want == 0 {
+				p.kept = append(p.kept, newChange(p.status, p.paths))
 			}
 		}
-		a, errA := strconv.Atoi(added)
-		d, errD := strconv.Atoi(deleted)
-		switch {
-		case added == "-" && deleted == "-":
-			counts = append(counts, [2]int{-1, -1})
-		case errA != nil || errD != nil:
-			return nil, fmt.Errorf("unexpected git diff-tree counts: %q", tok)
-		default:
-			counts = append(counts, [2]int{a, d})
+		return nil
+	}
+	tok := string(rec)
+	if meta, ok := strings.CutPrefix(tok, ":"); ok && p.counted == 0 {
+		f := strings.Fields(meta)
+		if len(f) != 5 || f[4] == "" {
+			return fmt.Errorf("unexpected git diff-tree record: %q", tok)
+		}
+		p.raws++
+		p.status, p.paths, p.inRaw, p.want = f[4][0], nil, true, 1
+		if p.status == 'R' || p.status == 'C' {
+			p.want = 2
+		}
+		return nil
+	}
+	added, rest, ok1 := strings.Cut(tok, "\t")
+	deleted, path, ok2 := strings.Cut(rest, "\t")
+	if !ok1 || !ok2 {
+		return fmt.Errorf("unexpected git diff-tree record: %q", tok)
+	}
+	a, errA := strconv.Atoi(added)
+	d, errD := strconv.Atoi(deleted)
+	binary := added == "-" && deleted == "-"
+	if !binary && (errA != nil || errD != nil) {
+		return fmt.Errorf("unexpected git diff-tree counts: %q", tok)
+	}
+	if p.counted >= p.raws {
+		return fmt.Errorf("git diff-tree counted more files than it listed: %q", tok)
+	}
+	if p.counted < len(p.kept) {
+		c := &p.kept[p.counted]
+		c.Binary = binary
+		if !binary {
+			c.Additions, c.Deletions = a, d
 		}
 	}
-	if len(counts) != len(raws) {
-		return nil, fmt.Errorf("git diff-tree listed %d files but counted %d", len(raws), len(counts))
+	if !binary {
+		p.stats.Additions += a
+		p.stats.Deletions += d
 	}
-	for i := range raws {
-		if counts[i][0] < 0 {
-			raws[i].Binary = true
-		} else {
-			raws[i].Additions, raws[i].Deletions = counts[i][0], counts[i][1]
-		}
+	p.counted++
+	p.inRaw = false
+	if path == "" { // a rename: the two paths follow
+		p.want = 2
 	}
-	return raws, nil
+	return nil
+}
+
+// finish checks that every listed file was counted.
+func (p *diffFilesParser) finish() error {
+	if p.want > 0 {
+		return fmt.Errorf("truncated git diff-tree record: %d paths missing", p.want)
+	}
+	if p.counted != p.raws {
+		return fmt.Errorf("git diff-tree listed %d files but counted %d", p.raws, p.counted)
+	}
+	p.stats.FilesChanged = p.raws
+	return nil
 }
 
 // newChange builds a change from a raw record's status letter and paths.

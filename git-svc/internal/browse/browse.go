@@ -71,12 +71,13 @@ type Service struct {
 	layout            *storage.Layout
 	git               *gitcmd.Runner
 	lastCommitTimeout time.Duration
+	listTimeout       time.Duration // bounds the listings that stream: a directory, a diff's files
 }
 
 // NewService returns a Service that looks repositories up in repos and
 // reads them from layout with git.
 func NewService(repos Repositories, layout *storage.Layout, git *gitcmd.Runner) *Service {
-	return &Service{repos: repos, layout: layout, git: git, lastCommitTimeout: defaultLastCommitTimeout}
+	return &Service{repos: repos, layout: layout, git: git, lastCommitTimeout: defaultLastCommitTimeout, listTimeout: gitcmd.DefaultTimeout}
 }
 
 // repository is a live repository opened for reading.

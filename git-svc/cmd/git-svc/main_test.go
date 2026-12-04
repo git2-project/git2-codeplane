@@ -15,6 +15,7 @@ import (
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/config"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/maintenance"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/server"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/smarthttp"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
@@ -159,4 +160,29 @@ func waitServing(t *testing.T, client healthpb.HealthClient) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("server did not become SERVING")
+}
+
+// The stop function of the maintenance job returns promptly, before the
+// first pass and without one.
+func TestStartMaintenanceStops(t *testing.T) {
+	layout := storage.NewLayout(t.TempDir())
+	if err := layout.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	git, err := gitcmd.New(layout.HomeDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	stop := startMaintenance(t.Context(), log, maintenance.New(layout, git, log))
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the maintenance job did not stop")
+	}
 }

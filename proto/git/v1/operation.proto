@@ -1,19 +1,21 @@
 // Changing a repository on a user's behalf: checking and doing the merge of
-// a merge request (FR-42, FR-43, UC-18). dash-api calls it; Dash shows the
-// result in a merge request's merge box.
+// a merge request (FR-42, FR-43, UC-18), and deleting a branch, such as the
+// source branch after the merge. dash-api calls it; Dash shows the result
+// in a merge request's merge box and on the branches page.
 //
 // Conventions are those of repository.proto, and names and messages follow
 // commit.proto. Branch names are given without "refs/heads/" and follow
 // git's rules for branch names (git2-codeplane ADR 0009).
 //
-// A merge moves a branch like a push does, so it writes the same event: a
-// RepositoryPushed (events.proto). ci-svc starts the target branch's
-// pipeline from it, as for any push (FR-51).
+// A merge or a deletion moves a branch like a push does, so it writes the
+// same event: a RepositoryPushed (events.proto). ci-svc starts the target
+// branch's pipeline from a merge's event, as for any push (FR-51).
 syntax = "proto3";
 
 package git.v1;
 
-// OperationService checks and merges branches of a repository.
+// OperationService checks and merges branches of a repository, and deletes
+// branches.
 //
 // git-svc does not decide who may merge. Before it calls MergeBranches,
 // dash-api checks the user's role, the target branch's rules and the
@@ -77,6 +79,37 @@ service OperationService {
   //   - ABORTED: the target kept moving while git-svc tried to update it.
   //     Nothing changed; the caller may try again.
   rpc MergeBranches(MergeBranchesRequest) returns (MergeBranchesResponse);
+
+  // DeleteBranch deletes a branch, for example the source branch of a
+  // merged merge request.
+  //
+  // git-svc does not decide who may delete a branch: dash-api checks that
+  // the user may write to the repository first. git-svc never deletes the
+  // repository's default branch. Once branch protection exists
+  // (git2-codeplane#25), it will not delete a protected branch either.
+  //
+  // Safety: the branch must still point to expected_sha, the commit the
+  // user saw. git-svc deletes the branch only from that commit, so commits
+  // pushed in the meantime are never lost.
+  //
+  // After the branch is deleted, git-svc writes a RepositoryPushed event
+  // with pusher_id = user_id and one RefUpdate for the branch, whose new_sha
+  // is all zeros (events.proto). As with a push, if git-svc stops or its
+  // database fails between the two, the deletion stays without an event.
+  // git-svc logs a failed write.
+  //
+  // Retrying: if a call ends without an answer (for example
+  // DEADLINE_EXCEEDED or UNAVAILABLE), the branch may be gone. Calling again
+  // with the same request then answers NOT_FOUND.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id or user_id is not a UUID, name is
+  //     not a valid branch name, or expected_sha is not a full SHA.
+  //   - NOT_FOUND: the repository or the branch does not exist.
+  //   - FAILED_PRECONDITION: the branch is the repository's default branch.
+  //   - ABORTED: the branch no longer points to expected_sha. Nothing
+  //     changed. Read the branch again and let the user decide again.
+  rpc DeleteBranch(DeleteBranchRequest) returns (DeleteBranchResponse);
 }
 
 // MergeStrategy is how MergeBranches combines the two branches.
@@ -280,3 +313,25 @@ message MergeError {
   // True when more than 100 files conflict and the rest are left out.
   bool conflicts_truncated = 5;
 }
+
+// DeleteBranchRequest is the input of DeleteBranch.
+message DeleteBranchRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+
+  // Name of the branch, without "refs/heads/". Required.
+  string name = 2;
+
+  // Full SHA that the branch must still point to: the commit the user saw,
+  // such as Branch.commit.sha from RefService.ListBranches. After a merge,
+  // the source branch's expected_source_sha. Required.
+  string expected_sha = 3;
+
+  // ID of the user who deletes the branch, as issued by auth-svc. Required.
+  // It becomes pusher_id of the RepositoryPushed event.
+  string user_id = 4;
+}
+
+// DeleteBranchResponse is the output of DeleteBranch. It is empty: the
+// branch is gone.
+message DeleteBranchResponse {}

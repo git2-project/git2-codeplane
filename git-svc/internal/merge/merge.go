@@ -1,5 +1,6 @@
-// Package merge checks and does the merges of merge requests: CheckMerge
-// and MergeBranches of OperationService (ADR 0017).
+// Package merge moves branches on a user's behalf, for OperationService: it
+// checks and does the merges of merge requests (CheckMerge and
+// MergeBranches, ADR 0017), and deletes branches (DeleteBranch).
 //
 // It works on the bare repository with git plumbing only, never with a
 // working tree:
@@ -7,8 +8,11 @@
 //   - merge-tree --write-tree computes the merged tree and the conflicts
 //     (git 2.38 or newer, git-svc's minimum);
 //   - commit-tree writes the merge or squash commit;
-//   - update-ref moves the target branch only from the commit it merged
-//     with, so a concurrent push or merge is never overwritten.
+//   - update-ref moves or deletes a branch only from the commit the caller
+//     worked with, so a concurrent push or merge is never overwritten.
+//
+// Every branch it moves or deletes is recorded as a push: a
+// RepositoryPushed event, as the push hook writes one.
 //
 // User input reaches git only as a validated branch name behind
 // "refs/heads/", as hex object IDs, or in the environment and on standard

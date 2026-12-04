@@ -11,9 +11,10 @@
 //   - Errors use standard gRPC codes: INVALID_ARGUMENT for bad input,
 //     NOT_FOUND, ALREADY_EXISTS, FAILED_PRECONDITION when the repository's
 //     state does not allow the request (for example a merge with
-//     conflicts), ABORTED when a concurrent change got in the way, and
-//     INTERNAL for failures inside git-svc. INTERNAL errors never contain
-//     file paths or other internal details.
+//     conflicts), ABORTED when a concurrent change got in the way,
+//     RESOURCE_EXHAUSTED when the input is larger than a limit of
+//     git-svc's configuration, and INTERNAL for failures inside git-svc.
+//     INTERNAL errors never contain file paths or other internal details.
 //   - Domain events (RepositoryCreated, ...) are defined in events.proto.
 //   - Page tokens of list RPCs are opaque: do not parse or build them. They
 //     are encoded, not encrypted, and hold the position after the last item

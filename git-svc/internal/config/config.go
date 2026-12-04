@@ -28,6 +28,7 @@ const (
 	EnvDev              = "GIT2_GITSVC_DEV"
 	EnvLogLevel         = "GIT2_GITSVC_LOG_LEVEL"
 	EnvEventSinks       = "GIT2_GITSVC_EVENT_SINKS"
+	EnvMaxRestoreSize   = "GIT2_GITSVC_MAX_RESTORE_SIZE"
 )
 
 // Defaults used when a variable is unset.
@@ -35,6 +36,9 @@ const (
 	DefaultGRPCAddr         = ":9090"
 	DefaultHTTPAddr         = ":9080"
 	DefaultPostgresMaxConns = 10
+	// DefaultMaxRestoreSize is 10 GiB: a restore needs about twice that
+	// free under the storage root (ADR 0015).
+	DefaultMaxRestoreSize int64 = 10 << 30
 )
 
 // Config is the validated runtime configuration of git-svc.
@@ -59,6 +63,9 @@ type Config struct {
 	// EventSinks are the consumers the event relay delivers to (ADR 0014).
 	// Empty means the relay does not run and events stay in the outbox.
 	EventSinks []EventSink
+	// MaxRestoreSize is the largest bundle RestoreBundle takes, in bytes
+	// (ADR 0015).
+	MaxRestoreSize int64
 }
 
 // EventSink is one consumer of git-svc's events: a service that serves
@@ -84,6 +91,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		HTTPAddr:         DefaultHTTPAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		LogLevel:         slog.LevelInfo,
+		MaxRestoreSize:   DefaultMaxRestoreSize,
 	}
 	var errs []error
 
@@ -136,6 +144,15 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	if v, ok := lookup(EnvLogLevel); ok && v != "" {
 		if err := cfg.LogLevel.UnmarshalText([]byte(v)); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", EnvLogLevel, err))
+		}
+	}
+
+	if v, ok := lookup(EnvMaxRestoreSize); ok && v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("%s: must be a number of bytes, at least 1, got %q", EnvMaxRestoreSize, v))
+		} else {
+			cfg.MaxRestoreSize = n
 		}
 	}
 

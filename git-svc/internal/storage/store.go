@@ -16,14 +16,27 @@ import (
 // Store creates, trashes and removes bare repositories on disk, and copies
 // them out and back in as Git bundles.
 type Store struct {
-	layout *Layout
-	git    *gitcmd.Runner
+	layout     *Layout
+	git        *gitcmd.Runner
+	maxRestore int64 // the largest bundle Restore takes; 0 means no limit
 }
 
 // NewStore returns a Store that keeps repositories in layout and runs git
-// through git.
+// through git. Its restores have no size limit until SetMaxRestoreSize.
 func NewStore(layout *Layout, git *gitcmd.Runner) *Store {
 	return &Store{layout: layout, git: git}
+}
+
+// SetMaxRestoreSize makes Restore refuse a bundle of more than n bytes with
+// ErrTooLarge. n <= 0 removes the limit. Call it before the Store is used.
+func (s *Store) SetMaxRestoreSize(n int64) {
+	s.maxRestore = max(n, 0)
+}
+
+// MaxRestoreSize returns the limit set with SetMaxRestoreSize, or 0 for
+// none.
+func (s *Store) MaxRestoreSize() int64 {
+	return s.maxRestore
 }
 
 // Init creates an empty bare repository for id whose HEAD points to

@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `RestoreBundle` refuses a bundle over `GIT2_GITSVC_MAX_RESTORE_SIZE` (10 GiB by default) with `RESOURCE_EXHAUSTED` and keeps nothing. A restore needs about twice the limit free. Deploy: agree on the default, and make `git2ctl restore` stop with a clear message on it. | Deploy | 🟠 Action |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

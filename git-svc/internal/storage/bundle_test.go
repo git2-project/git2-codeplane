@@ -411,3 +411,67 @@ func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
 type writerFunc func(p []byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// With a size limit, a bundle of exactly the limit is restored, and one byte
+// more is refused with ErrTooLarge: Restore stops reading at the first byte
+// over the limit and leaves nothing in tmp or repositories.
+func TestRestoreSizeLimit(t *testing.T) {
+	_, _, git := newStore(t)
+	work := newWorkRepo(t, git)
+	file := filepath.Join(t.TempDir(), "all.bundle")
+	run(t, git, work, "bundle", "create", "--quiet", file, "--all")
+	bundle, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := int64(len(bundle))
+
+	t.Run("exactly the limit", func(t *testing.T) {
+		s, l, _ := newStore(t)
+		s.SetMaxRestoreSize(size)
+		id := uuid.New()
+		if err := s.Restore(t.Context(), id, "trunk", bytes.NewReader(bundle)); err != nil {
+			t.Fatalf("Restore() error = %v", err)
+		}
+		run(t, git, l.RepoPath(id), "fsck", "--strict", "--no-dangling")
+		assertEmptyDir(t, l.TmpDir())
+	})
+
+	t.Run("one byte over", func(t *testing.T) {
+		s, l, _ := newStore(t)
+		s.SetMaxRestoreSize(size - 1)
+		id := uuid.New()
+		// A stream that never ends: Restore must stop reading by itself.
+		var read int64
+		endless := io.MultiReader(bytes.NewReader(bundle), readerFunc(func(p []byte) (int, error) {
+			return len(p), nil
+		}))
+		err := s.Restore(t.Context(), id, "trunk", readerFunc(func(p []byte) (int, error) {
+			n, err := endless.Read(p)
+			read += int64(n)
+			return n, err
+		}))
+		if !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("Restore() error = %v, want ErrTooLarge", err)
+		}
+		if read > size+64<<10 {
+			t.Errorf("Restore() read %d bytes for a limit of %d, want it to stop at the limit", read, size-1)
+		}
+		if _, err := os.Stat(l.RepoPath(id)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("repository directory exists after a refused restore (stat error: %v)", err)
+		}
+		assertEmptyDir(t, l.TmpDir())
+	})
+
+	t.Run("no data under a limit", func(t *testing.T) {
+		s, l, _ := newStore(t)
+		s.SetMaxRestoreSize(1)
+		id := uuid.New()
+		if err := s.Restore(t.Context(), id, "main", bytes.NewReader(nil)); err != nil {
+			t.Fatalf("Restore() of no data error = %v", err)
+		}
+		if got := run(t, git, l.RepoPath(id), "symbolic-ref", "HEAD"); got != "refs/heads/main" {
+			t.Errorf("HEAD = %q, want refs/heads/main", got)
+		}
+	})
+}

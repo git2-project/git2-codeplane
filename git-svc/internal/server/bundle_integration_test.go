@@ -1,16 +1,19 @@
 package server
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
@@ -196,6 +199,16 @@ func TestBundleErrors(t *testing.T) {
 
 		err = env.restoreBundle(t, live.GetId(), []byte("# v2 git bundle\n0000000000000000000000000000000000000000 refs/heads/main\n\nPACK"), bundleChunk)
 		wantCode(t, "RestoreBundle with a cut-off bundle", err, codes.InvalidArgument)
+
+		// Over the restore limit (GIT2_GITSVC_MAX_RESTORE_SIZE), whatever the
+		// data: RESOURCE_EXHAUSTED with the limit in the message.
+		env.store.SetMaxRestoreSize(1000)
+		err = env.restoreBundle(t, live.GetId(), bytes.Repeat([]byte("x"), 4000), 100)
+		wantCode(t, "RestoreBundle over the size limit", err, codes.ResourceExhausted)
+		if st, _ := status.FromError(err); !strings.Contains(st.Message(), "restore limit of 1000 bytes") {
+			t.Errorf("RestoreBundle over the size limit: message %q, want the limit", st.Message())
+		}
+		env.store.SetMaxRestoreSize(0)
 
 		// Nothing was left behind, and the repository can still be restored.
 		if _, err := os.Stat(env.layout.RepoPath(liveID)); !errors.Is(err, os.ErrNotExist) {

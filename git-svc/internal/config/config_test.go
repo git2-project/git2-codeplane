@@ -38,6 +38,7 @@ func TestParse(t *testing.T) {
 				PostgresMaxConns: DefaultPostgresMaxConns,
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
+				MaxRestoreSize:   DefaultMaxRestoreSize,
 			},
 		},
 		{
@@ -51,6 +52,7 @@ func TestParse(t *testing.T) {
 				e[EnvLogLevel] = "debug"
 				e[EnvStorageRoot] = root + string(filepath.Separator) + "sub" + string(filepath.Separator) + ".."
 				e[EnvEventSinks] = "ci-svc:9090=git.v1.RepositoryPushed"
+				e[EnvMaxRestoreSize] = "1048576"
 				return e
 			},
 			want: Config{
@@ -62,6 +64,7 @@ func TestParse(t *testing.T) {
 				Dev:              true,
 				LogLevel:         slog.LevelDebug,
 				EventSinks:       []EventSink{{Addr: "ci-svc:9090", Types: []string{"git.v1.RepositoryPushed"}}},
+				MaxRestoreSize:   1 << 20,
 			},
 		},
 		{
@@ -78,6 +81,7 @@ func TestParse(t *testing.T) {
 				PostgresMaxConns: DefaultPostgresMaxConns,
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
+				MaxRestoreSize:   DefaultMaxRestoreSize,
 			},
 		},
 		{
@@ -104,9 +108,19 @@ func TestParse(t *testing.T) {
 				e[EnvDev] = "maybe"
 				e[EnvLogLevel] = "loud"
 				e[EnvEventSinks] = "ci-svc"
+				e[EnvMaxRestoreSize] = "10GiB"
 				return e
 			},
-			wantErr: []string{EnvGRPCAddr, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+			wantErr: []string{EnvGRPCAddr, EnvMaxRestoreSize + ": must be a number of bytes", EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+		},
+		{
+			name: "restore limit of zero",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvMaxRestoreSize] = "0"
+				return e
+			},
+			wantErr: []string{EnvMaxRestoreSize + ": must be a number of bytes, at least 1"},
 		},
 		{
 			name: "max conns too large",

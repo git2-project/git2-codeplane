@@ -1,0 +1,73 @@
+# Checks for every pull request and every push to main: the same commands as
+# the Makefile (see CLAUDE.md), on Linux, with the same Go and PostgreSQL as
+# the devcontainer.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Keep in step with .devcontainer/Dockerfile. tools.mod needs 1.26.7 or newer.
+  GO_VERSION: "1.26.10"
+  GOTOOLCHAIN: local
+
+jobs:
+  lint:
+    name: lint and proto
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            go.sum
+            tools.sum
+      - name: golangci-lint, buf lint, buf format
+        run: make lint
+      - name: generated code is up to date
+        run: make proto-check
+
+  test:
+    name: tests (race, Postgres)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      # A throwaway database for this job only; never the shared dev DB.
+      # testdb applies migrations/ itself.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: git2
+          POSTGRES_PASSWORD: git2
+          POSTGRES_DB: git2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U git2 -d git2_test"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      TEST_POSTGRES_DSN: postgres://git2:git2@localhost:5432/git2_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: go.sum
+      # git-svc needs git 2.38 or newer (merge-tree --write-tree).
+      - name: git version
+        run: git version
+      - name: go test -race
+        run: go test -count=1 -race ./...

@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `ListBranches` and `ListTags` read only the commits and tag messages of the requested page: 200 branches on a commit with a 1 MiB message no longer cost 713 MiB per call. A commit with an `encoding` header now shows the same title and names as in `ListCommits` and `GetCommit`. | Dash | ⚪ FYI |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

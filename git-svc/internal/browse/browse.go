@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -238,20 +239,14 @@ type Commit struct {
 }
 
 // commitFields is the number of NUL-separated fields that describe a
-// commit, in the order of logFormat and commitAtoms: SHA, parents, author
-// name, email and time, committer name, email and time, message.
+// commit, in the order of logFormat: SHA, parents, author name, email and
+// time, committer name, email and time, message.
 const commitFields = 9
 
-// logFormat prints a commit as commitFields fields for git log -z.
+// logFormat prints a commit as commitFields fields for git log -z. Every
+// commit git-svc returns is read with it (ADR 0013), so a commit with an
+// encoding header reads the same everywhere.
 const logFormat = "--pretty=tformat:%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%x00%ct%x00%B"
-
-// commitAtoms are the for-each-ref atoms of a commit, in the same order.
-var commitAtoms = []string{
-	"objectname", "parent",
-	"authorname", "authoremail", "authordate:unix",
-	"committername", "committeremail", "committerdate:unix",
-	"contents",
-}
 
 // parseCommit builds a Commit from commitFields fields.
 func parseCommit(f []string) (Commit, error) {
@@ -283,9 +278,33 @@ func parseSignature(name, email, unix string) (Signature, error) {
 	if err != nil {
 		return Signature{}, fmt.Errorf("unexpected commit time from git: %q", unix)
 	}
-	// for-each-ref keeps the angle brackets; git log's %ae drops them.
-	email = strings.TrimSuffix(strings.TrimPrefix(email, "<"), ">")
 	return Signature{Name: clean(name), Email: clean(email), Time: time.Unix(sec, 0).UTC()}, nil
+}
+
+// readCommits returns the commits with these full SHAs, by SHA, read with
+// git log like every other commit git-svc returns, so that a commit with an
+// encoding header reads the same everywhere. git log prints a commit once
+// even when it is named twice, so the answer is a map.
+func (s *Service) readCommits(ctx context.Context, dir string, shas []string) (map[string]Commit, error) {
+	unique := slices.Compact(slices.Sorted(slices.Values(shas)))
+	if len(unique) == 0 {
+		return nil, nil
+	}
+	args := append(append([]string{"--no-walk=unsorted"}, unique...), "--")
+	commits, err := s.logCommits(ctx, dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	bySHA := make(map[string]Commit, len(commits))
+	for _, c := range commits {
+		bySHA[c.SHA] = c
+	}
+	for _, sha := range unique {
+		if _, ok := bySHA[sha]; !ok {
+			return nil, fmt.Errorf("git log printed no commit %s", sha)
+		}
+	}
+	return bySHA, nil
 }
 
 // logCommits runs git log with args (revisions, options, paths) and
@@ -312,15 +331,15 @@ func (s *Service) logCommits(ctx context.Context, dir string, args ...string) ([
 	return commits, nil
 }
 
-// forEachRef lists the refs under prefix with the given atoms, one record
-// of len(atoms) fields per ref.
-func (s *Service) forEachRef(ctx context.Context, dir, prefix string, atoms []string, extra ...string) ([][]string, error) {
+// forEachRef lists the refs that match patterns with the given atoms, one
+// record of len(atoms) fields per ref. A pattern matches a ref by its whole
+// name or up to a "/": "refs/tags/v1" also matches "refs/tags/v1/rc".
+func (s *Service) forEachRef(ctx context.Context, dir string, atoms []string, patterns ...string) ([][]string, error) {
 	format := ""
 	for _, a := range atoms {
 		format += "%(" + a + ")%00"
 	}
-	args := append([]string{"for-each-ref", "--format=" + format}, extra...)
-	out, err := s.git.Run(ctx, dir, append(args, prefix)...)
+	out, err := s.git.Run(ctx, dir, append([]string{"for-each-ref", "--format=" + format}, patterns...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list refs: %w", err)
 	}

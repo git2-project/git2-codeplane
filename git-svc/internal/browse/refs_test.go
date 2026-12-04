@@ -2,6 +2,9 @@ package browse
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -257,4 +260,84 @@ func join(parts []string) string {
 		out += p
 	}
 	return out
+}
+
+// A commit with an encoding header reads the same in every RPC: git log
+// re-encodes it to UTF-8, and every listing now reads commits with git log.
+// for-each-ref, which ListBranches and ListTags used before, does not.
+func TestCommitWithEncodingReadsTheSameEverywhere(t *testing.T) {
+	e := newEnv(t)
+	s := newSample(t, e)
+	tree := s.w.git(t, 0, "", "rev-parse", s.c3+"^{tree}")
+	latin1 := "tree " + tree + "\nparent " + s.c3 + "\n" +
+		"author Caf\xe9 <cafe@example.com> 4000 +0000\n" +
+		"committer Ma\xefa <maia@example.com> 4000 +0000\n" +
+		"encoding ISO-8859-1\n\ncaf\xe9\n\nm\xeame\n"
+	sha := s.w.stdin(t, latin1, "hash-object", "-w", "-t", "commit", "--stdin")
+	s.w.git(t, 0, "", "update-ref", "refs/heads/latin", sha)
+	s.w.git(t, 0, "", "tag", "latin-light", sha)
+	s.w.git(t, 5000, "", "tag", "-a", "-m", "annotated", "latin-annotated", sha)
+	s.w.push(t, "refs/heads/latin", "--tags")
+
+	want := func(where string, c *Commit) {
+		t.Helper()
+		if c == nil || c.SHA != sha || c.Title != "café" || c.Message != "café\n\nmême" ||
+			c.Author.Name != "Café" || c.Committer.Name != "Maïa" {
+			t.Errorf("%s = %+v, want title café, author Café, committer Maïa", where, c)
+		}
+	}
+	branches, err := e.svc.ListBranches(t.Context(), s.id, "latin", 0, "")
+	if err != nil || len(branches.Branches) != 1 {
+		t.Fatalf("ListBranches(latin) = %+v, %v", branches, err)
+	}
+	want("ListBranches", &branches.Branches[0].Commit)
+
+	tags, err := e.svc.ListTags(t.Context(), s.id, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range tags.Tags {
+		want("ListTags "+tag.Name, tag.Commit)
+	}
+
+	commits, err := e.svc.ListCommits(t.Context(), s.id, "latin", "", 1, "")
+	if err != nil || len(commits.Commits) != 1 {
+		t.Fatalf("ListCommits(latin) = %+v, %v", commits, err)
+	}
+	want("ListCommits", &commits.Commits[0])
+
+	detail, err := e.svc.GetCommit(t.Context(), s.id, sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want("GetCommit", &detail.Commit)
+}
+
+// On Linux, git takes a ref name that is not UTF-8 as an argument, so the
+// message of such an annotated tag is found. Windows passes arguments as
+// UTF-16, so the name cannot be named there; the issue (#9) checked both.
+func TestListTagsMessageOfNameThatIsNotUTF8(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot pass a name that is not UTF-8 to git as an argument")
+	}
+	e := newEnv(t)
+	s := newSample(t, e)
+	s.w.git(t, 1000, "", "tag", "-a", "-m", "odd", "plain", s.c1)
+	s.w.push(t, "refs/tags/plain")
+	object := s.w.git(t, 0, "", "rev-parse", "refs/tags/plain")
+	// A packed ref, with the commit it peels to, as git pack-refs writes it.
+	packed := "# pack-refs with: peeled fully-peeled \n" + object + " refs/tags/z\xff\n^" + s.c1 + "\n"
+	if err := os.WriteFile(filepath.Join(e.layout.RepoPath(s.id), "packed-refs"), []byte(packed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := e.svc.ListTags(t.Context(), s.id, 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range page.Tags {
+		if tag.Message != "odd" || tag.Commit == nil || tag.Commit.SHA != s.c1 {
+			t.Errorf("%q = message %q, commit %v; want odd at %s", tag.Name, tag.Message, tag.Commit, s.c1)
+		}
+	}
 }

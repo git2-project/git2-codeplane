@@ -46,25 +46,28 @@ func TestRunHasNoMigrateCommand(t *testing.T) {
 
 // TestServeUntilDoneStopsOnCancel covers the SIGTERM path:
 // signal.NotifyContext cancels the context, and serveUntilDone must drain
-// both servers and return nil. The full startup with a database is covered
-// by the integration tests.
+// every server, the backup port's too, and return nil. The full startup
+// with a database is covered by the integration tests.
 func TestServeUntilDoneStopsOnCancel(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	grpcLis, httpLis := listen(t), listen(t)
+	grpcLis, httpLis, backupLis := listen(t), listen(t), listen(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
 		done <- serveUntilDone(ctx, log,
 			listener{name: "gRPC", srv: server.New(log, nil, nil, nil, server.Options{}), lis: grpcLis},
-			listener{name: "HTTP", srv: newHTTPServer(t, log), lis: httpLis})
+			listener{name: "HTTP", srv: newHTTPServer(t, log), lis: httpLis},
+			listener{name: "backup gRPC", srv: server.NewBackup(log, nil, server.Options{}), lis: backupLis})
 	}()
 
-	conn, err := grpc.NewClient(grpcLis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
+	for _, lis := range []net.Listener{grpcLis, backupLis} {
+		conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		waitServing(t, healthpb.NewHealthClient(conn))
 	}
-	defer conn.Close()
-	waitServing(t, healthpb.NewHealthClient(conn))
 	waitHealthz(t, "http://"+httpLis.Addr().String()+"/healthz")
 
 	cancel()

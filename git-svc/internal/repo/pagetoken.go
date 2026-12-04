@@ -48,6 +48,11 @@ type cursor struct {
 // git-svc uses this format. Clients must not parse a token; the format can
 // change at any time.
 //
+// The token is encoded, not encrypted: anyone holding it can read the
+// cursor, such as the name of the last repository of a page. The contract
+// says so (repository.proto, package conventions), so that a caller that
+// filters a page does not hand the token to its users.
+//
 // A value of the cursor that may not be UTF-8 must be a []byte: JSON would
 // replace the invalid bytes of a string, and it would not come back the same.
 func EncodePageToken(c any) string {

@@ -353,7 +353,8 @@ message ListCommitsRequest {
 
   // Token from a previous response's next_page_token, to get the next
   // page. Empty for the first page. Tokens are opaque, and valid only with
-  // the same repository_id and path.
+  // the same repository_id and path. A token holds the path and a commit
+  // SHA; see the page token convention in repository.proto.
   string page_token = 5;
 }
 

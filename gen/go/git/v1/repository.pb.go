@@ -15,6 +15,11 @@
 //     INTERNAL for failures inside git-svc. INTERNAL errors never contain
 //     file paths or other internal details.
 //   - Domain events (RepositoryCreated, ...) are defined in events.proto.
+//   - Page tokens of list RPCs are opaque: do not parse or build them. They
+//     are encoded, not encrypted, and hold the position after the last item
+//     of their page (for example its name). So pass a token on only to
+//     someone who may see every item of that page; a caller that filters a
+//     page before showing it must not forward the token.
 //
 // Git clients do not use this API: `git clone`, `git fetch` and `git push`
 // go through the gateway to git-svc's smart HTTP port, not gRPC
@@ -496,7 +501,9 @@ type ListRepositoriesRequest struct {
 	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Token from a previous response's next_page_token, to get the next
 	// page. Empty for the first page. Tokens are opaque: do not parse or
-	// build them, and use them only with the same owner_id.
+	// build them, and use them only with the same owner_id. A token names
+	// the last repository of its page, so it must not reach a user who
+	// cannot see every repository on that page (see the package conventions).
 	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

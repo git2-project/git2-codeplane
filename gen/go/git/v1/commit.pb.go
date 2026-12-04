@@ -1058,7 +1058,8 @@ type ListCommitsRequest struct {
 	PageSize int32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// Token from a previous response's next_page_token, to get the next
 	// page. Empty for the first page. Tokens are opaque, and valid only with
-	// the same repository_id and path.
+	// the same repository_id and path. A token holds the path and a commit
+	// SHA; see the page token convention in repository.proto.
 	PageToken     string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

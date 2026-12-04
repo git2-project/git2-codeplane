@@ -111,11 +111,16 @@ type CommitServiceClient interface {
 	//
 	// There is no size limit: a client that has its own stops reading.
 	//
+	// At most 8 archives are written at once. A call over that limit is
+	// refused at once with UNAVAILABLE, before any message, and is not
+	// queued; try it again after a pause.
+	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, or ref breaks the
 	//     rules above.
 	//   - NOT_FOUND: the repository or the ref does not exist; a repository
 	//     without commits has no ref.
+	//   - UNAVAILABLE: 8 archives are being written already.
 	GetArchive(ctx context.Context, in *GetArchiveRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetArchiveResponse], error)
 	// ListCommits returns one page of the commits reachable from a ref,
 	// newest first (git log order), optionally only those that changed a
@@ -291,11 +296,16 @@ type CommitServiceServer interface {
 	//
 	// There is no size limit: a client that has its own stops reading.
 	//
+	// At most 8 archives are written at once. A call over that limit is
+	// refused at once with UNAVAILABLE, before any message, and is not
+	// queued; try it again after a pause.
+	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, or ref breaks the
 	//     rules above.
 	//   - NOT_FOUND: the repository or the ref does not exist; a repository
 	//     without commits has no ref.
+	//   - UNAVAILABLE: 8 archives are being written already.
 	GetArchive(*GetArchiveRequest, grpc.ServerStreamingServer[GetArchiveResponse]) error
 	// ListCommits returns one page of the commits reachable from a ref,
 	// newest first (git log order), optionally only those that changed a

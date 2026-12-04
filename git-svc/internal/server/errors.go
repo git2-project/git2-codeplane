@@ -41,6 +41,8 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.FailedPrecondition, "base and head have no common history")
 	case errors.Is(err, merge.ErrTargetBusy):
 		return status.Error(codes.Aborted, "the target branch kept moving; try again")
+	case errors.Is(err, browse.ErrBusy):
+		return status.Error(codes.Unavailable, "too many archives at once, try again")
 	case errors.Is(err, browse.ErrPathNotFound):
 		return status.Error(codes.NotFound, "path not found")
 	case errors.Is(err, browse.ErrCommitNotFound):

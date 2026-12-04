@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `GetArchive` writes at most 8 archives at once; a call over the limit is refused at once with `UNAVAILABLE`, before any message. ci-svc already retries it, so jobs of a large burst only start a little later. CI: approve the contract change. | CI | 🟠 Action |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | git-svc repacks its repositories in the background: every hour, `git gc --auto` in each one, one at a time, stopped on shutdown. The storage volume sees CPU and disk use while a busy repository is repacked. Nothing to configure. | Deploy | ⚪ FYI |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

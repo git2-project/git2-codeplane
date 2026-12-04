@@ -106,7 +106,16 @@ The 5 minutes match the gateway's idle timeout (git2-deploy, `docs/api/gateway.m
 
 The limits are constants. They become configuration when someone needs to change them.
 
-**No maintenance inside a push.** `receive.autogc` is off, so a push never starts `git gc`. Repositories are not repacked yet; a maintenance job that runs `git maintenance` outside requests is a TODO, next to the sweeper of ADR 0005.
+**No maintenance inside a push.** `receive.autogc` is off, so a push never starts `git gc`. Since 2026-12-04 (#29), a job outside requests does it instead (package `maintenance`):
+- **What.** Every hour, starting one minute after git-svc starts, it walks `<root>/repositories/<shard>/<id>.git` and runs `git gc --auto` in each repository, one at a time, in a fixed order.
+- **`--auto`.** git makes the same cheap check that `receive.autogc` would make after a push: gc does real work only past about 6,700 loose objects or 50 packs, so a quiet repository costs almost nothing.
+- **In the foreground** (`gc.autoDetach=false`), under git-svc's control: 30 minutes per repository, and SIGTERM on shutdown, which waits for git to exit. A detached gc that hit a warning would leave a `gc.log`, which makes later `--auto` runs skip the repository for a day.
+- **git's prune expiry is kept** (two weeks by default), never `--prune=now`. `MergeBranches` commits a tree that `merge-tree` stored moments before (ADR 0017), and a push's objects are unreferenced until its refs move.
+- **The disk, not the database,** decides what is a repository. That needs no database and sees exactly what takes space. Repositories being created or restored are under `tmp/` until complete, so they are never visited. A repository deleted during its gc is logged at INFO and skipped; any other failure at ERROR, and the pass goes on.
+- **`--git-dir` and git-svc's hooks directory** are passed explicitly, so git never searches parent directories for a repository and no hook inside a repository runs (`pre-auto-gc`).
+- **No lock against backups.** `git bundle create` may read a pack that gc is replacing: an open pack stays readable after it is deleted on Linux, and git looks for packs again when an object is missing. Checked by hand in the devcontainer (git 2.39.5): `gc --auto` merged 41 packs (200 MB) into one while six `git bundle create --all` ran; all six bundles cloned and passed `fsck --strict`.
+- **Constants, not configuration,** and no off switch, as for the other limits here.
+- **Not done here:** purging `trash/` and the orphan sweeper (ADR 0005).
 
 ## Consequences
 
@@ -122,5 +131,5 @@ The limits are constants. They become configuration when someone needs to change
   ```sh
   git -c http.extraHeader="X-Git2-User-Id: <user-uuid>" push
   ```
-- **Repositories grow** one pack per push until maintenance exists.
+- **Repositories are repacked in the background.** One pack per push accumulates until the hourly job's `gc --auto` passes git's threshold; then the storage volume sees CPU and disk use for a while, one repository at a time.
 - **Tests** run real git on both sides over HTTP: without a database through fakes, and with PostgreSQL in both pgx modes. On a Windows host the hook runs through Git for Windows' `sh`.

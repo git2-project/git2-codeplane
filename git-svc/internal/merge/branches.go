@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
@@ -294,7 +295,7 @@ func (r Request) validate() error {
 	if r.Strategy < StrategyMergeCommit || r.Strategy > StrategyFastForward {
 		return invalid("strategy", "must be set")
 	}
-	if !isFullSHA(r.ExpectedSourceSHA) {
+	if !gitcmd.IsFullSHA(r.ExpectedSourceSHA) {
 		return invalid("expected_source_sha", "must be a full 40-character lowercase SHA")
 	}
 	if r.Strategy == StrategyFastForward {

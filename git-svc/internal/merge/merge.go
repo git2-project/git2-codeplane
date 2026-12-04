@@ -274,22 +274,8 @@ func (s *Service) run(ctx context.Context, dir string, env []string, stdin []byt
 // parseSHA reads a full SHA-1 object ID printed by git.
 func parseSHA(cmd string, out []byte) (string, error) {
 	sha := strings.TrimSpace(string(out))
-	if !isFullSHA(sha) {
+	if !gitcmd.IsFullSHA(sha) {
 		return "", fmt.Errorf("unexpected git %s output: %q", cmd, out)
 	}
 	return sha, nil
-}
-
-// isFullSHA reports whether s is a full SHA-1 object ID in lowercase hex.
-// git-svc creates every repository with SHA-1 (ADR 0013).
-func isFullSHA(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for _, c := range s {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

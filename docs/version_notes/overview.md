@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | git-svc checks the objects of every push and refuses a push with a malformed object, such as a tree entry named `..` or `.git` or a commit without an email; zero-padded modes are still accepted. The user sees git's reason. Archives stay untrusted: older pushes were not checked. | All | ⚪ FYI |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

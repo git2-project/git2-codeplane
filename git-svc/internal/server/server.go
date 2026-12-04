@@ -18,62 +18,83 @@ import (
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
-// healthServices are the names health reports on: "" for the whole server,
-// plus each gRPC service git-svc implements.
-var healthServices = []string{
-	"",
+// mainServices are the gRPC services of git-svc's main port, which the
+// gateway, dash-api and ci-svc call.
+var mainServices = []string{
 	gitv1.RepositoryService_ServiceDesc.ServiceName,
 	gitv1.RefService_ServiceDesc.ServiceName,
 	gitv1.CommitService_ServiceDesc.ServiceName,
-	gitv1.BundleService_ServiceDesc.ServiceName,
 	gitv1.DiffService_ServiceDesc.ServiceName,
 	gitv1.OperationService_ServiceDesc.ServiceName,
 }
 
-// Options configure New.
+// backupServices are the gRPC services of the backup port, which only
+// backup-svc and git2ctl restore may reach (ADR 0015).
+var backupServices = []string{
+	gitv1.BundleService_ServiceDesc.ServiceName,
+}
+
+// Options configure New and NewBackup.
 type Options struct {
 	// Reflection registers the gRPC server reflection service. Dev only.
 	Reflection bool
 }
 
-// Server is git-svc's gRPC server.
+// Server is one of git-svc's gRPC servers.
 type Server struct {
 	grpc   *grpc.Server
 	health *health.Server
+	names  []string // what health reports on: "" and every service
 }
 
-// New builds the gRPC server with its interceptors, RepositoryService and
-// BundleService backed by repos, RefService, CommitService and DiffService
-// backed by reader, OperationService backed by merger, and the health
-// service. Health reports NOT_SERVING until Serve is called.
+// New builds the main gRPC server with its interceptors: RepositoryService
+// backed by repos, RefService, CommitService and DiffService backed by
+// reader, OperationService backed by merger, and the health service.
+// BundleService is not on it: see NewBackup. Health reports NOT_SERVING
+// until Serve is called.
 func New(log *slog.Logger, repos *repo.Service, reader *browse.Service, merger *merge.Service, opts Options) *Server {
+	s := newServer(log, opts, mainServices)
+	gitv1.RegisterRepositoryServiceServer(s.grpc, &repositoryServer{repos: repos, log: log})
+	gitv1.RegisterRefServiceServer(s.grpc, &refServer{reader: reader, log: log})
+	gitv1.RegisterCommitServiceServer(s.grpc, &commitServer{reader: reader, log: log})
+	gitv1.RegisterDiffServiceServer(s.grpc, &diffServer{reader: reader, log: log})
+	gitv1.RegisterOperationServiceServer(s.grpc, &operationServer{merger: merger, log: log})
+	return s
+}
+
+// NewBackup builds the gRPC server of the backup port: BundleService backed
+// by repos, and the health service, with the same interceptors as New. It
+// reads and writes repositories whatever their owner, so it has a port of
+// its own that Deploy opens only to backup-svc and git2ctl restore (ADR
+// 0015).
+func NewBackup(log *slog.Logger, repos *repo.Service, opts Options) *Server {
+	s := newServer(log, opts, backupServices)
+	gitv1.RegisterBundleServiceServer(s.grpc, &bundleServer{repos: repos, log: log})
+	return s
+}
+
+// newServer builds a gRPC server with git-svc's interceptors and a health
+// service that reports on services.
+func newServer(log *slog.Logger, opts Options, services []string) *Server {
 	gs := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(logUnary(log), recoverUnary(log)),
 		grpc.ChainStreamInterceptor(logStream(log), recoverStream(log)),
 	)
-
-	gitv1.RegisterRepositoryServiceServer(gs, &repositoryServer{repos: repos, log: log})
-	gitv1.RegisterRefServiceServer(gs, &refServer{reader: reader, log: log})
-	gitv1.RegisterCommitServiceServer(gs, &commitServer{reader: reader, log: log})
-	gitv1.RegisterBundleServiceServer(gs, &bundleServer{repos: repos, log: log})
-	gitv1.RegisterDiffServiceServer(gs, &diffServer{reader: reader, log: log})
-	gitv1.RegisterOperationServiceServer(gs, &operationServer{merger: merger, log: log})
-
+	names := append([]string{""}, services...)
 	hs := health.NewServer()
-	for _, name := range healthServices {
+	for _, name := range names {
 		hs.SetServingStatus(name, healthpb.HealthCheckResponse_NOT_SERVING)
 	}
 	healthpb.RegisterHealthServer(gs, hs)
-
 	if opts.Reflection {
 		reflection.Register(gs)
 	}
-	return &Server{grpc: gs, health: hs}
+	return &Server{grpc: gs, health: hs, names: names}
 }
 
 // Serve marks the server healthy and serves on lis until Shutdown is called.
 func (s *Server) Serve(lis net.Listener) error {
-	for _, name := range healthServices {
+	for _, name := range s.names {
 		s.health.SetServingStatus(name, healthpb.HealthCheckResponse_SERVING)
 	}
 	return s.grpc.Serve(lis)

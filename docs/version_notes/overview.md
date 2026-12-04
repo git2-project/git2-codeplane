@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | git-svc deletes delivered events from `git_svc.outbox` after `GIT2_GITSVC_OUTBOX_RETENTION` (7 days by default); pending events are never deleted. No migration. | Deploy, CI | 🟢 New |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

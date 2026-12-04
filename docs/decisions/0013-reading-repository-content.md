@@ -29,6 +29,8 @@ Commit IDs are 40-character SHA-1, as the dash-api contract assumes: git-svc cre
 
 **Refs.** `ref` is a branch, a tag, `refs/heads/…`, `refs/tags/…` or a full SHA; empty means the default branch. A branch wins over a tag with the same name (git itself prefers the tag; the code browser's branch picker should win). Revision syntax such as `main~1`, `main:path` or `@{…}` is rejected, which keeps every ref a plain name. Each answer returns the commit it read, so links stay stable when a branch moves.
 
+**A ref that looks like a full SHA** (added on 2026-12-04, #11). A push can create a branch named with 40 hex characters, for example one preview branch per commit, and `ListBranches` lists it. Such a ref is tried as an object first, then as a branch, then as a tag. A full SHA that names a commit therefore always means that commit, even when a branch has the same name: Dash builds stable links from the SHAs in answers, and a branch must not be able to redirect them. Such a branch is still readable as `refs/heads/<name>`. Before, a full SHA was only ever tried as an object, so such a branch could not be read by its short name.
+
 A short SHA works only in `GetCommit`, not as a `ref`: links are built from the full SHA that answers return, and a prefix would add its own rules (a branch named like one, a prefix that matches several objects). Accepting it later breaks nobody, so it can wait for a real need.
 
 **Paths** are relative, without empty, `.` or `..` parts, at most 4096 bytes. They reach git only after `--` and with `--literal-pathspecs`, so `*` or `[1]` are file names, not patterns.

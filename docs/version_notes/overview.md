@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `GetTree` and the file lists of `GetCommit` and `CompareRefs` read git's output as it comes and keep only what the answer needs: a directory or commit with 200,000 entries costs a few MiB, not hundreds. Same answers. Commit messages are still unbounded. | Dash | ⚪ FYI |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

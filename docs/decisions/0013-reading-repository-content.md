@@ -20,7 +20,10 @@ Each request names the repository by ID; dash-api resolves owner and name and ch
 **Assumed with Dash (to review):**
 1. **Order of work.** Branches and directories first, then files, then commits. All seven RPCs ship together in this change.
 2. **Language detection** (`language` in the dash-api `Blob`) is dash-api's job: it is a UI concern, decided from the file name.
-3. **Diff limits.** At most 300 files per commit, as in the dash-api contract. Patches are cut at **64 KiB per file and 1 MiB per commit**. A cut file has `truncated = true` and no patch, and once the commit's 1 MiB is used up, git is stopped and the remaining files are cut too.
+3. **Diff limits.** At most 300 files per commit, as in the dash-api contract. Patches are cut at **256 KiB per file and 2 MiB per commit** (64 KiB and 1 MiB until 2026-12-04; raised in #14 at Dash's request: a file with about 6,000 changed lines now shows, against about 1,500 before). A cut file has `truncated = true` and no patch, and once the commit's budget is used up, git is stopped and the remaining files are cut too.
+   - **One message.** `GetCommit` is unary, and a gRPC client accepts at most 4 MiB per message unless it raises its limit; dash-api does not. Besides the patches, the answer carries the paths of up to 300 files, twice for a change, and git-svc does not limit paths. 300 files with 4,096-byte paths (Linux's `PATH_MAX`) take 2.4 MiB, which with 2 MiB of patches would pass 4 MiB. So the listed paths and the patches take at most 3 MiB together: when the paths are long, the patch budget shrinks by what they take over 1 MiB. Ordinary commits keep the full 2 MiB. `TestGetCommitFitsInOneMessage` builds that worst case.
+   - The commit's own message has no limit (#10), so a commit with a message of several MiB can still pass 4 MiB.
+   - Loading one large patch on demand (a `GetFileDiff` RPC, option 2 of #14) can follow if Dash wants "Load diff".
 4. **No copy detection.** Renames are detected (git's default 50% similarity); copies are not, so `FILE_STATUS_COPIED` is reserved but never returned. Copy detection reads every unchanged file and is slow.
 5. **No `--follow` in history.** `ListCommits` with a path does not follow renames: it does not work for directories and breaks paging.
 6. **Tag order.** Newest first by the tag's date (annotated) or its commit's date (lightweight), then by name. Branches: the default branch first, then by name in byte order.
@@ -28,6 +31,8 @@ Each request names the repository by ID; dash-api resolves owner and name and ch
 Commit IDs are 40-character SHA-1, as the dash-api contract assumes: git-svc creates every repository with SHA-1 and a push cannot change that.
 
 **Refs.** `ref` is a branch, a tag, `refs/heads/…`, `refs/tags/…` or a full SHA; empty means the default branch. A branch wins over a tag with the same name (git itself prefers the tag; the code browser's branch picker should win). Revision syntax such as `main~1`, `main:path` or `@{…}` is rejected, which keeps every ref a plain name. Each answer returns the commit it read, so links stay stable when a branch moves.
+
+**A ref that looks like a full SHA** (added on 2026-12-04, #11). A push can create a branch named with 40 hex characters, for example one preview branch per commit, and `ListBranches` lists it. Such a ref is tried as an object first, then as a branch, then as a tag. A full SHA that names a commit therefore always means that commit, even when a branch has the same name: Dash builds stable links from the SHAs in answers, and a branch must not be able to redirect them. Such a branch is still readable as `refs/heads/<name>`. Before, a full SHA was only ever tried as an object, so such a branch could not be read by its short name.
 
 A short SHA works only in `GetCommit`, not as a `ref`: links are built from the full SHA that answers return, and a prefix would add its own rules (a branch named like one, a prefix that matches several objects). Accepting it later breaks nobody, so it can wait for a real need.
 

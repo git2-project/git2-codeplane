@@ -33,8 +33,9 @@ const (
 //
 // RefService lists the branches and tags of a repository.
 //
-// Creating and deleting branches and tags through the API comes later;
-// today they change only through git push.
+// OperationService.DeleteBranch deletes a branch. Otherwise branches and
+// tags change only through git push: no RPC creates a branch, or creates or
+// deletes a tag (git2-codeplane#26).
 type RefServiceClient interface {
 	// ListBranches returns one page of branches: the default branch first,
 	// then the others by name (byte order).
@@ -89,8 +90,9 @@ func (c *refServiceClient) ListTags(ctx context.Context, in *ListTagsRequest, op
 //
 // RefService lists the branches and tags of a repository.
 //
-// Creating and deleting branches and tags through the API comes later;
-// today they change only through git push.
+// OperationService.DeleteBranch deletes a branch. Otherwise branches and
+// tags change only through git push: no RPC creates a branch, or creates or
+// deletes a tag (git2-codeplane#26).
 type RefServiceServer interface {
 	// ListBranches returns one page of branches: the default branch first,
 	// then the others by name (byte order).

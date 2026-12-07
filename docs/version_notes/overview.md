@@ -24,6 +24,9 @@ the right month folder and add a line at the top of that month's table below.
 | Date | What changed | Affects | Tag |
 |---|---|---|---|
 | [4 Dec](2026/12/04_12.md) | `ListBranches` and `ListTags` read only the commits and tag messages of the requested page: 200 branches on a commit with a 1 MiB message no longer cost 713 MiB per call. A commit with an `encoding` header now shows the same title and names as in `ListCommits` and `GetCommit`. | Dash | ⚪ FYI |
+| [4 Dec](2026/12/04_12.md) | `GetCommit` and `CompareRefs` keep patches up to 256 KiB per file and 2 MiB per commit (were 64 KiB and 1 MiB); very long paths leave less room for patches, so the answer stays under gRPC's 4 MiB. Dash: check the diff view with larger patches. | Dash | 🟠 Action |
+| [4 Dec](2026/12/04_12.md) | A `ref` of 40 hex characters also finds a branch or tag of that name when no commit has that SHA; a full SHA that names a commit still means the commit. Dash: decide whether the branch picker sends `refs/heads/<name>`. | Dash | 🟠 Action |
+| [4 Dec](2026/12/04_12.md) | `OperationService.DeleteBranch` deletes a branch only if it still points to `expected_sha`, refuses the default branch, and writes `RepositoryPushed` with a zero `new_sha`. No RPC creates a branch or touches tags (#26). Dash: review the contract, then call it for "Delete source branch" and the branches page. | Dash, CI | 🟠 Action |
 
 ## 2026 · November
 

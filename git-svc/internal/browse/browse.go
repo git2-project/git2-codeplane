@@ -47,10 +47,16 @@ const (
 	maxBlobBytes   = 1 << 20
 	binaryProbe    = 8000 // bytes git looks at to call a file binary
 	maxDiffFiles   = 300
-	maxFilePatch   = 64 << 10
-	maxTotalPatch  = 1 << 20
+	maxFilePatch   = 256 << 10
+	maxTotalPatch  = 2 << 20
 	maxLFSPointer  = 1024
 )
+
+// maxDiffBytes bounds the paths and the patches of one diff together, so
+// that GetCommit's answer stays under gRPC's default message limit of 4 MiB,
+// with room for the commit itself. Paths are not limited, so when the listed
+// files have long paths, fewer bytes of patches are kept (ADR 0013).
+const maxDiffBytes = 3 << 20
 
 // streamTimeout bounds the git calls that stream (blobs, patches); calls
 // through gitcmd.Run have gitcmd's own timeout.
@@ -132,11 +138,15 @@ func (s *Service) resolve(ctx context.Context, r repository, ref string) (resolv
 	return resolved{}, ErrRefNotFound
 }
 
-// refCandidates returns what git should try for ref, in order: the SHA
-// itself, or the branch and then the tag of that name.
+// refCandidates returns what git should try for ref, in order: the branch
+// and then the tag of that name, after the object itself for a full SHA. A
+// full SHA that names a commit therefore always means that commit, since
+// links are built from the SHAs that answers return; a branch or tag named
+// like a SHA is found by its short name only when no such commit exists
+// (ADR 0013).
 func refCandidates(ref string) ([]string, error) {
-	if isFullSHA(ref) {
-		return []string{ref}, nil
+	if gitcmd.IsFullSHA(ref) {
+		return []string{ref, "refs/heads/" + ref, "refs/tags/" + ref}, nil
 	}
 	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
 		if name, ok := strings.CutPrefix(ref, prefix); ok {
@@ -201,11 +211,6 @@ func invalid(field, reason string) error {
 	return &repo.ValidationError{Field: field, Reason: reason}
 }
 
-// isFullSHA reports whether s is a full SHA-1 object ID in lowercase hex.
-func isFullSHA(s string) bool {
-	return len(s) == 40 && isLowerHex(s)
-}
-
 func isLowerHex(s string) bool {
 	for _, c := range s {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
@@ -250,7 +255,7 @@ const logFormat = "--pretty=tformat:%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%
 
 // parseCommit builds a Commit from commitFields fields.
 func parseCommit(f []string) (Commit, error) {
-	if len(f) != commitFields || !isFullSHA(f[0]) {
+	if len(f) != commitFields || !gitcmd.IsFullSHA(f[0]) {
 		return Commit{}, fmt.Errorf("unexpected commit fields from git: %q", f)
 	}
 	author, err := parseSignature(f[2], f[3], f[4])

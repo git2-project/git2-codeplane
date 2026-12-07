@@ -57,6 +57,12 @@ message RepositoryDeleted {
 // server rejected are not included, and a push that changes no ref
 // produces no event.
 //
+// Two RPCs move branches like a push and write this event too, with one
+// RefUpdate each and the user who called them as pusher_id:
+// OperationService.MergeBranches for the target branch it moves, and
+// OperationService.DeleteBranch for the branch it deletes (new_sha all
+// zeros).
+//
 // Git updates the refs on disk before git-svc writes the event, so the two
 // cannot share a transaction. If git-svc stops or its database fails in
 // between, the push has happened without an event; git-svc logs every

@@ -64,6 +64,27 @@ func (s *operationServer) MergeBranches(ctx context.Context, req *gitv1.MergeBra
 	return &gitv1.MergeBranchesResponse{OldTargetSha: res.OldTargetSHA, NewTargetSha: res.NewTargetSHA}, nil
 }
 
+func (s *operationServer) DeleteBranch(ctx context.Context, req *gitv1.DeleteBranchRequest) (*gitv1.DeleteBranchResponse, error) {
+	id, err := repo.ParseID("repository_id", req.GetRepositoryId())
+	if err != nil {
+		return nil, toStatus(ctx, s.log, err)
+	}
+	user, err := repo.ParseID("user_id", req.GetUserId())
+	if err != nil {
+		return nil, toStatus(ctx, s.log, err)
+	}
+	err = s.merger.DeleteBranch(ctx, merge.Deletion{
+		RepositoryID: id,
+		Branch:       req.GetName(),
+		ExpectedSHA:  req.GetExpectedSha(),
+		UserID:       user,
+	})
+	if err != nil {
+		return nil, toStatus(ctx, s.log, err)
+	}
+	return &gitv1.DeleteBranchResponse{}, nil
+}
+
 func mergeStatusToProto(s merge.Status) gitv1.MergeStatus {
 	switch s {
 	case merge.StatusClean:

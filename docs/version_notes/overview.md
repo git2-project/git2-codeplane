@@ -19,6 +19,12 @@ the right month folder and add a line at the top of that month's table below.
 
 ---
 
+## 2026 · December
+
+| Date | What changed | Affects | Tag |
+|---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `OperationService.DeleteBranch` deletes a branch only if it still points to `expected_sha`, refuses the default branch, and writes `RepositoryPushed` with a zero `new_sha`. No RPC creates a branch or touches tags (#26). Dash: review the contract, then call it for "Delete source branch" and the branches page. | Dash, CI | 🟠 Action |
+
 ## 2026 · November
 
 | Date | What changed | Affects | Tag |

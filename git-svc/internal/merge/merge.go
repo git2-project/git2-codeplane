@@ -1,5 +1,6 @@
-// Package merge checks and does the merges of merge requests: CheckMerge
-// and MergeBranches of OperationService (ADR 0017).
+// Package merge moves branches on a user's behalf, for OperationService: it
+// checks and does the merges of merge requests (CheckMerge and
+// MergeBranches, ADR 0017), and deletes branches (DeleteBranch).
 //
 // It works on the bare repository with git plumbing only, never with a
 // working tree:
@@ -7,8 +8,11 @@
 //   - merge-tree --write-tree computes the merged tree and the conflicts
 //     (git 2.38 or newer, git-svc's minimum);
 //   - commit-tree writes the merge or squash commit;
-//   - update-ref moves the target branch only from the commit it merged
-//     with, so a concurrent push or merge is never overwritten.
+//   - update-ref moves or deletes a branch only from the commit the caller
+//     worked with, so a concurrent push or merge is never overwritten.
+//
+// Every branch it moves or deletes is recorded as a push: a
+// RepositoryPushed event, as the push hook writes one.
 //
 // User input reaches git only as a validated branch name behind
 // "refs/heads/", as hex object IDs, or in the environment and on standard
@@ -274,22 +278,8 @@ func (s *Service) run(ctx context.Context, dir string, env []string, stdin []byt
 // parseSHA reads a full SHA-1 object ID printed by git.
 func parseSHA(cmd string, out []byte) (string, error) {
 	sha := strings.TrimSpace(string(out))
-	if !isFullSHA(sha) {
+	if !gitcmd.IsFullSHA(sha) {
 		return "", fmt.Errorf("unexpected git %s output: %q", cmd, out)
 	}
 	return sha, nil
-}
-
-// isFullSHA reports whether s is a full SHA-1 object ID in lowercase hex.
-// git-svc creates every repository with SHA-1 (ADR 0013).
-func isFullSHA(s string) bool {
-	if len(s) != 40 {
-		return false
-	}
-	for _, c := range s {
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }

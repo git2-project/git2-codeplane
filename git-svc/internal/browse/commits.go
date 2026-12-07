@@ -60,7 +60,7 @@ func (s *Service) ListCommits(ctx context.Context, id uuid.UUID, ref, filePath s
 	if pageToken != "" {
 		var c commitCursor
 		if err := repo.DecodePageToken(pageToken, &c); err != nil || c.Repo != id || c.Path != filePath ||
-			!isFullSHA(c.Commit) || c.Skip < 0 || c.Skip > maxSkip {
+			!gitcmd.IsFullSHA(c.Commit) || c.Skip < 0 || c.Skip > maxSkip {
 			return CommitPage{}, invalid("page_token", "is invalid or was issued for another repository or path")
 		}
 		if _, ok, err := s.revParse(ctx, r.dir, c.Commit+"^{commit}"); err != nil || !ok {

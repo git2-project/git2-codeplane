@@ -41,6 +41,12 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.FailedPrecondition, "base and head have no common history")
 	case errors.Is(err, merge.ErrTargetBusy):
 		return status.Error(codes.Aborted, "the target branch kept moving; try again")
+	case errors.Is(err, merge.ErrBranchMoved):
+		return status.Error(codes.Aborted, "the branch no longer points to expected_sha")
+	case errors.Is(err, merge.ErrBranchBusy):
+		return status.Error(codes.Aborted, "the branch is being updated; try again")
+	case errors.Is(err, merge.ErrDefaultBranch):
+		return status.Error(codes.FailedPrecondition, "the default branch cannot be deleted")
 	case errors.Is(err, browse.ErrPathNotFound):
 		return status.Error(codes.NotFound, "path not found")
 	case errors.Is(err, browse.ErrCommitNotFound):

@@ -9,6 +9,10 @@
 //     repository's default branch. A branch wins over a tag with the same
 //     name. Each answer carries the commit it read, so links built from it
 //     stay stable when the branch moves.
+//   - A full SHA that names a commit always means that commit, even when a
+//     branch or tag has the same name. When no commit has that SHA, it is
+//     tried as a branch and then as a tag, so a branch named like a SHA is
+//     found by its short name. "refs/heads/<name>" always means the branch.
 //   - The default branch does not exist until something is pushed to it. A
 //     repository with commits only on other branches answers NOT_FOUND to
 //     an empty ref; ListBranches shows what it has.

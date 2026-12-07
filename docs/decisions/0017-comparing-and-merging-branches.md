@@ -112,6 +112,7 @@ Dash decided on 2026-12-04 in #26 what v1 needs:
 - `expected_sha` is required: the commit the user saw, from `ListBranches` or, after a merge, the merge's `expected_source_sha`.
 - `git update-ref --no-deref -d <ref> <expected_sha>` deletes the branch only from that commit. A push that lands first is never lost.
 - When the branch moved, the answer is `ABORTED`, gRPC's code for a failed test-and-set. git-svc does not retry: only the user can decide whether the new commits may go too.
+- When the branch did not move but `update-ref` still failed, the answer is `ABORTED` with "try again". This is almost always a lock held by a push to the same branch, or by another deletion rewriting `packed-refs`, so a retry works. git's error is logged, so a cause that does not go away (permissions, a full disk) is still seen.
 - A zero `expected_sha` is refused, because to `update-ref` it means "the ref must not exist".
 - After a refused `update-ref`, git-svc reads the branch again with `for-each-ref` and compares the exact ref name. `rev-parse` would also resolve a similar name, such as `refs/heads/refs/heads/<name>`.
 

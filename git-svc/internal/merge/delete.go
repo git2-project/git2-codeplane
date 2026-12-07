@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -15,6 +16,11 @@ import (
 // ErrBranchMoved means a branch no longer points to the commit the caller
 // expected. Nothing changed.
 var ErrBranchMoved = errors.New("the branch moved")
+
+// ErrBranchBusy means git could not delete a branch that still points to
+// the commit the caller expected, usually because a push or another
+// deletion holds a lock on it. Nothing changed, and trying again may work.
+var ErrBranchBusy = errors.New("the branch is being updated")
 
 // ErrDefaultBranch means a request would delete the repository's default
 // branch, which git-svc never does.
@@ -31,7 +37,8 @@ type Deletion struct {
 // DeleteBranch deletes d.Branch if it still points to d.ExpectedSHA, and
 // records the deletion as a push. It returns ErrDefaultBranch for the
 // repository's default branch, ErrBranchNotFound for a branch that does not
-// exist, and ErrBranchMoved for one that points to another commit; in each
+// exist, ErrBranchMoved for one that points to another commit, and
+// ErrBranchBusy when git could not delete it for another reason; in each
 // case nothing changed.
 //
 // `update-ref -d <ref> <old>` refuses when the ref is no longer at <old>,
@@ -62,8 +69,10 @@ func (s *Service) DeleteBranch(ctx context.Context, d Deletion) error {
 
 // whyNotDeleted reads ref again after update-ref failed with gitErr: the
 // branch does not exist, or it moved. If it is still at expected, git
-// failed for another reason, such as a lock left by an update that is still
-// running.
+// failed for another reason, almost always a lock held by an update that
+// is still running: a push to the branch, or another deletion rewriting
+// packed-refs. That is ErrBranchBusy, and gitErr is logged, so a failure
+// that does not go away is still seen.
 func (s *Service) whyNotDeleted(ctx context.Context, dir, ref, expected string, gitErr error) error {
 	now, ok, err := s.refTip(ctx, dir, ref)
 	switch {
@@ -74,7 +83,9 @@ func (s *Service) whyNotDeleted(ctx context.Context, dir, ref, expected string, 
 	case now != expected:
 		return ErrBranchMoved
 	}
-	return fmt.Errorf("delete branch: %w", gitErr)
+	s.log.WarnContext(ctx, "branch not deleted; it is still at expected_sha",
+		slog.String("ref", ref), slog.String("err", gitErr.Error()))
+	return ErrBranchBusy
 }
 
 // refTip returns the object ref points to; ok is false when ref does not

@@ -68,6 +68,7 @@ type branchFixture struct {
 	main  string
 	feat  string
 	confl string
+	dir   string // the bare repository
 }
 
 func newBranchFixture(t *testing.T) *branchFixture {
@@ -81,6 +82,7 @@ func newBranchFixture(t *testing.T) *branchFixture {
 		t.Fatal(err)
 	}
 	f := &branchFixture{repo: &branchRepo{id: uuid.New()}}
+	f.dir = layout.RepoPath(f.repo.id)
 	if err := storage.NewStore(layout, git).Init(t.Context(), f.repo.id, "main"); err != nil {
 		t.Fatal(err)
 	}

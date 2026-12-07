@@ -107,8 +107,12 @@ service OperationService {
   //     not a valid branch name, or expected_sha is not a full SHA.
   //   - NOT_FOUND: the repository or the branch does not exist.
   //   - FAILED_PRECONDITION: the branch is the repository's default branch.
-  //   - ABORTED: the branch no longer points to expected_sha. Nothing
-  //     changed. Read the branch again and let the user decide again.
+  //   - ABORTED: nothing changed, for one of two reasons:
+  //     - the branch no longer points to expected_sha. Read the branch
+  //       again and let the user decide again.
+  //     - the branch still points to expected_sha, but a push or another
+  //       deletion was updating refs at the same moment. Try again.
+  //     The message tells them apart.
   rpc DeleteBranch(DeleteBranchRequest) returns (DeleteBranchResponse);
 }
 

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -64,6 +66,15 @@ func TestDeleteBranchRPCErrors(t *testing.T) {
 
 	// conflict is at f.confl, not at its parent.
 	wantCode(t, "DeleteBranch of a branch that moved", f.deleteBranch(t, "conflict", f.base), codes.Aborted)
+	// A push to conflict holds its lock.
+	lock := filepath.Join(f.dir, "refs", "heads", "conflict.lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "DeleteBranch of a locked branch", f.deleteBranch(t, "conflict", f.confl), codes.Aborted)
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
 	wantCode(t, "DeleteBranch of the default branch", f.deleteBranch(t, "main", f.main), codes.FailedPrecondition)
 	wantCode(t, "DeleteBranch of an unknown branch", f.deleteBranch(t, "nope", f.base), codes.NotFound)
 	wantCode(t, "DeleteBranch with a short SHA", f.deleteBranch(t, "conflict", f.confl[:7]), codes.InvalidArgument)

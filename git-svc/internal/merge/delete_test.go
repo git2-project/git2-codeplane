@@ -2,6 +2,8 @@ package merge
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -139,5 +141,46 @@ func TestDeleteBranchWhenTheEventIsLost(t *testing.T) {
 	}
 	if slices.Contains(e.branches(t, s.id), "clean") {
 		t.Error("clean still exists")
+	}
+}
+
+// A lock held by a push or by another deletion makes update-ref fail while
+// the branch is still at expected_sha: that is ErrBranchBusy, and a retry
+// after the lock is gone deletes the branch.
+func TestDeleteBranchWhenTheBranchIsLocked(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		packed bool
+		lock   string
+	}{
+		{"loose ref", false, "refs/heads/clean.lock"},
+		{"packed ref", true, "packed-refs.lock"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			s := newScenario(t, e)
+			if tc.packed {
+				e.bare(t, s.id, "pack-refs", "--all")
+			}
+			lock := filepath.Join(e.layout.RepoPath(s.id), filepath.FromSlash(tc.lock))
+			if err := os.WriteFile(lock, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			err := e.svc.DeleteBranch(t.Context(), deletion(s, "clean", s.clean))
+			if !errors.Is(err, ErrBranchBusy) {
+				t.Fatalf("DeleteBranch: error = %v, want %v", err, ErrBranchBusy)
+			}
+			if !slices.Contains(e.branches(t, s.id), "clean") || len(e.repos.events()) != 0 {
+				t.Fatal("a refused deletion changed a branch or wrote an event")
+			}
+
+			if err := os.Remove(lock); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.svc.DeleteBranch(t.Context(), deletion(s, "clean", s.clean)); err != nil {
+				t.Fatalf("retry: %v", err)
+			}
+		})
 	}
 }

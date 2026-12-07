@@ -46,10 +46,16 @@ const (
 	maxBlobBytes   = 1 << 20
 	binaryProbe    = 8000 // bytes git looks at to call a file binary
 	maxDiffFiles   = 300
-	maxFilePatch   = 64 << 10
-	maxTotalPatch  = 1 << 20
+	maxFilePatch   = 256 << 10
+	maxTotalPatch  = 2 << 20
 	maxLFSPointer  = 1024
 )
+
+// maxDiffBytes bounds the paths and the patches of one diff together, so
+// that GetCommit's answer stays under gRPC's default message limit of 4 MiB,
+// with room for the commit itself. Paths are not limited, so when the listed
+// files have long paths, fewer bytes of patches are kept (ADR 0013).
+const maxDiffBytes = 3 << 20
 
 // streamTimeout bounds the git calls that stream (blobs, patches); calls
 // through gitcmd.Run have gitcmd's own timeout.

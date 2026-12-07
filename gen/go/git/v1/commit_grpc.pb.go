@@ -136,9 +136,12 @@ type CommitServiceClient interface {
 	// GetCommit returns one commit with its changes against its first parent
 	// (against nothing for a root commit).
 	//
-	// At most 300 files are listed. Patches are cut at 64 KiB per file and
-	// 1 MiB per commit; a file whose patch was cut has truncated = true and
-	// no patch.
+	// At most 300 files are listed. Patches are cut at 256 KiB per file and
+	// 2 MiB per commit; a file whose patch was cut has truncated = true and
+	// no patch. The listed files' paths and their patches take at most 3 MiB
+	// together, so when the paths are very long, fewer patches fit. The
+	// answer then stays under gRPC's default message limit of 4 MiB, unless
+	// the commit's own message is very large.
 	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, sha is not 7 to 40
@@ -316,9 +319,12 @@ type CommitServiceServer interface {
 	// GetCommit returns one commit with its changes against its first parent
 	// (against nothing for a root commit).
 	//
-	// At most 300 files are listed. Patches are cut at 64 KiB per file and
-	// 1 MiB per commit; a file whose patch was cut has truncated = true and
-	// no patch.
+	// At most 300 files are listed. Patches are cut at 256 KiB per file and
+	// 2 MiB per commit; a file whose patch was cut has truncated = true and
+	// no patch. The listed files' paths and their patches take at most 3 MiB
+	// together, so when the paths are very long, fewer patches fit. The
+	// answer then stays under gRPC's default message limit of 4 MiB, unless
+	// the commit's own message is very large.
 	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, sha is not 7 to 40

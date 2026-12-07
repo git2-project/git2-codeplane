@@ -33,7 +33,7 @@ Keeping writes in a service of their own makes every caller that can move a bran
   - SHAs let Dash compare a merge request's old and new heads.
 - **`ahead_by` and `behind_by`.** These two counts come from one `git rev-list --left-right --count`. With them Dash can show that a branch is behind, and know in advance whether a fast-forward is possible.
 - **Commits.** Newest first, like `ListCommits`. At most 250 are returned, with `commits_truncated` when there are more; GitHub's compare uses the same cap.
-- **Changes.** The same `FileDiff`, `DiffStats` and limits as `GetCommit`: 300 files, and patches cut at 64 KiB per file and 1 MiB in total. Dash then renders both the same way, and #14 changes the limits for both at once.
+- **Changes.** The same `FileDiff`, `DiffStats` and limits as `GetCommit`: 300 files, and patches cut at 256 KiB per file and 2 MiB in total (64 KiB and 1 MiB until #14 raised them for both). Dash then renders both the same way.
 - **Nothing to merge is an answer, not an error.** When `base` already contains `head`, the answer is `ahead_by = 0` with no commits and no files (UC-16 E1). When the two refs have no common history, there is no merge base, and the answer is `FAILED_PRECONDITION`.
 - **Nothing is stored.** Every call reads the refs' current commits, so a push shows up on the next call (FR-39). The answer returns `base_sha`, `head_sha` and `merge_base_sha`; dash-api keeps them to anchor inline comments and to mark them outdated (FR-40).
 

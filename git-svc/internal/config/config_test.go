@@ -29,11 +29,10 @@ func TestParse(t *testing.T) {
 		wantErr []string // substrings that must all appear in the error
 	}{
 		{
-			name: "defaults",
+			name: "defaults, BundleService off",
 			env:  valid,
 			want: Config{
 				GRPCAddr:         DefaultGRPCAddr,
-				BackupAddr:       DefaultBackupAddr,
 				HTTPAddr:         DefaultHTTPAddr,
 				PostgresDSN:      dsn,
 				PostgresMaxConns: DefaultPostgresMaxConns,
@@ -76,7 +75,6 @@ func TestParse(t *testing.T) {
 			},
 			want: Config{
 				GRPCAddr:         DefaultGRPCAddr,
-				BackupAddr:       DefaultBackupAddr,
 				HTTPAddr:         DefaultHTTPAddr,
 				PostgresDSN:      dsn,
 				PostgresMaxConns: DefaultPostgresMaxConns,

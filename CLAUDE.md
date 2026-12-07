@@ -104,7 +104,7 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `TEST_POSTGRES_DSN` | unset | throwaway DB for Postgres tests; they skip when it is unset. Never the shared DB |
 | `GIT2_STORAGE_ROOT` | required | absolute path; holds `repositories/`, `tmp/`, `trash/`, `home/`, `hooks/`. Must allow executing files (the push hook); git-svc checks this at startup |
 | `GIT2_GITSVC_GRPC_ADDR` | `:9090` | gRPC listen address: every service except BundleService |
-| `GIT2_GITSVC_BACKUP_ADDR` | `:9091` | gRPC listen address of BundleService and health only, for backup-svc and `git2ctl restore` (ADR 0015). Empty: BundleService is off |
+| `GIT2_GITSVC_BACKUP_ADDR` | unset (off) | gRPC listen address of BundleService and health only, for backup-svc and `git2ctl restore` (ADR 0015). Unset or empty: BundleService is off. `env.example` sets `:9091` for development |
 | `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz` |
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |

@@ -34,7 +34,6 @@ const (
 // Defaults used when a variable is unset.
 const (
 	DefaultGRPCAddr         = ":9090"
-	DefaultBackupAddr       = ":9091"
 	DefaultHTTPAddr         = ":9080"
 	DefaultPostgresMaxConns = 10
 )
@@ -45,7 +44,7 @@ type Config struct {
 	GRPCAddr string
 	// BackupAddr is the host:port of a second gRPC server that serves only
 	// BundleService and health, for backup-svc and git2ctl restore (ADR
-	// 0015). Empty turns BundleService off.
+	// 0015). Empty, the default, turns BundleService off.
 	BackupAddr string
 	// HTTPAddr is the host:port of the HTTP server: Git's smart HTTP
 	// protocol (clone, fetch, push) and the health endpoints.
@@ -87,7 +86,6 @@ func Load() (Config, error) {
 func parse(lookup func(string) (string, bool)) (Config, error) {
 	cfg := Config{
 		GRPCAddr:         DefaultGRPCAddr,
-		BackupAddr:       DefaultBackupAddr,
 		HTTPAddr:         DefaultHTTPAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		LogLevel:         slog.LevelInfo,
@@ -108,7 +106,8 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		errs = append(errs, fmt.Errorf("%s: %w", EnvHTTPAddr, err))
 	}
 
-	// Unlike the other addresses, set but empty means off.
+	// Unlike the other addresses, it has no default: unset or empty, no
+	// backup port is opened and BundleService is off (ADR 0015).
 	if v, ok := lookup(EnvBackupAddr); ok {
 		cfg.BackupAddr = strings.TrimSpace(v)
 	}

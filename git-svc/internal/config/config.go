@@ -21,6 +21,7 @@ import (
 // Environment variable names read by Load.
 const (
 	EnvGRPCAddr         = "GIT2_GITSVC_GRPC_ADDR"
+	EnvBackupAddr       = "GIT2_GITSVC_BACKUP_ADDR"
 	EnvHTTPAddr         = "GIT2_GITSVC_HTTP_ADDR"
 	EnvPostgresDSN      = "POSTGRES_DSN"
 	EnvPostgresMaxConns = "POSTGRES_MAX_CONNS"
@@ -28,6 +29,7 @@ const (
 	EnvDev              = "GIT2_GITSVC_DEV"
 	EnvLogLevel         = "GIT2_GITSVC_LOG_LEVEL"
 	EnvEventSinks       = "GIT2_GITSVC_EVENT_SINKS"
+	EnvMaxRestoreSize   = "GIT2_GITSVC_MAX_RESTORE_SIZE"
 )
 
 // Defaults used when a variable is unset.
@@ -35,12 +37,19 @@ const (
 	DefaultGRPCAddr         = ":9090"
 	DefaultHTTPAddr         = ":9080"
 	DefaultPostgresMaxConns = 10
+	// DefaultMaxRestoreSize is 10 GiB: each restore that runs at once needs
+	// about twice that free under the storage root (ADR 0015).
+	DefaultMaxRestoreSize int64 = 10 << 30
 )
 
 // Config is the validated runtime configuration of git-svc.
 type Config struct {
 	// GRPCAddr is the host:port the gRPC server listens on.
 	GRPCAddr string
+	// BackupAddr is the host:port of a second gRPC server that serves only
+	// BundleService and health, for backup-svc and git2ctl restore (ADR
+	// 0015). Empty, the default, turns BundleService off.
+	BackupAddr string
 	// HTTPAddr is the host:port of the HTTP server: Git's smart HTTP
 	// protocol (clone, fetch, push) and the health endpoints.
 	HTTPAddr string
@@ -59,6 +68,9 @@ type Config struct {
 	// EventSinks are the consumers the event relay delivers to (ADR 0014).
 	// Empty means the relay does not run and events stay in the outbox.
 	EventSinks []EventSink
+	// MaxRestoreSize is the largest bundle RestoreBundle takes, in bytes
+	// (ADR 0015).
+	MaxRestoreSize int64
 }
 
 // EventSink is one consumer of git-svc's events: a service that serves
@@ -84,6 +96,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		HTTPAddr:         DefaultHTTPAddr,
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		LogLevel:         slog.LevelInfo,
+		MaxRestoreSize:   DefaultMaxRestoreSize,
 	}
 	var errs []error
 
@@ -99,6 +112,19 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if _, _, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", EnvHTTPAddr, err))
+	}
+
+	// Unlike the other addresses, it has no default: unset or empty, no
+	// backup port is opened and BundleService is off (ADR 0015).
+	if v, ok := lookup(EnvBackupAddr); ok {
+		cfg.BackupAddr = strings.TrimSpace(v)
+	}
+	if cfg.BackupAddr != "" {
+		if _, _, err := net.SplitHostPort(cfg.BackupAddr); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", EnvBackupAddr, err))
+		} else if cfg.BackupAddr == cfg.GRPCAddr || cfg.BackupAddr == cfg.HTTPAddr {
+			errs = append(errs, fmt.Errorf("%s: must differ from %s and %s, got %q", EnvBackupAddr, EnvGRPCAddr, EnvHTTPAddr, cfg.BackupAddr))
+		}
 	}
 
 	if v, ok := lookup(EnvPostgresDSN); ok && v != "" {
@@ -136,6 +162,15 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	if v, ok := lookup(EnvLogLevel); ok && v != "" {
 		if err := cfg.LogLevel.UnmarshalText([]byte(v)); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", EnvLogLevel, err))
+		}
+	}
+
+	if v, ok := lookup(EnvMaxRestoreSize); ok && v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("%s: must be a number of bytes, at least 1, got %q", EnvMaxRestoreSize, v))
+		} else {
+			cfg.MaxRestoreSize = n
 		}
 	}
 

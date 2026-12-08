@@ -93,6 +93,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	log.Info("git found", slog.String("path", git.Path()), slog.String("version", version.String()))
 
 	store := storage.NewStore(layout, git)
+	store.SetMaxRestoreSize(cfg.MaxRestoreSize)
 	// Nothing is served yet, so no restore is running (ADR 0015). Leftovers
 	// only take disk space, so failing to remove them does not stop git-svc.
 	switch n, err := store.RemoveRestoreLeftovers(); {
@@ -145,13 +146,30 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		_ = grpcLis.Close()
 		return fmt.Errorf("listen on %s: %w", cfg.HTTPAddr, err)
 	}
-	log.Info("serving",
+	listeners := []listener{
+		{name: "gRPC", srv: grpcSrv, lis: grpcLis},
+		{name: "HTTP", srv: httpSrv, lis: httpLis},
+	}
+	attrs := []any{
 		slog.String("grpc_addr", grpcLis.Addr().String()),
 		slog.String("http_addr", httpLis.Addr().String()),
-		slog.Bool("dev", cfg.Dev))
-	return serveUntilDone(ctx, log,
-		listener{name: "gRPC", srv: grpcSrv, lis: grpcLis},
-		listener{name: "HTTP", srv: httpSrv, lis: httpLis})
+	}
+	// BundleService has a port of its own, which Deploy opens only to
+	// backup-svc and git2ctl restore (ADR 0015).
+	if cfg.BackupAddr == "" {
+		log.Info("backup port off: BundleService is not served", slog.String("variable", config.EnvBackupAddr))
+	} else {
+		backupLis, err := listen(ctx, "tcp", cfg.BackupAddr)
+		if err != nil {
+			_ = grpcLis.Close()
+			_ = httpLis.Close()
+			return fmt.Errorf("listen on %s: %w", cfg.BackupAddr, err)
+		}
+		listeners = append(listeners, listener{name: "backup gRPC", srv: server.NewBackup(log, repos, server.Options{Reflection: cfg.Dev}), lis: backupLis})
+		attrs = append(attrs, slog.String("backup_addr", backupLis.Addr().String()))
+	}
+	log.Info("serving", append(attrs, slog.Bool("dev", cfg.Dev))...)
+	return serveUntilDone(ctx, log, listeners...)
 }
 
 // startRelay starts the event relay when sinks are configured (ADR 0014).

@@ -240,6 +240,13 @@ func (s *Server) gitArgs(service string, args ...string) []string {
 		"-c", "receive.maxInputSize=" + strconv.FormatInt(s.opts.MaxPushSize, 10),
 		// Maintenance (gc) is not run inside a push; see ADR 0012.
 		"-c", "receive.autogc=false",
+		// Pushed objects that git itself treats as broken or dangerous (a
+		// tree entry named ".." or ".git", a commit without an email) are
+		// refused. Zero-padded modes, which old tools wrote, are harmless
+		// and accepted. receive.*, not transfer.*, so that the git fetch of
+		// a bundle restore is not checked (ADR 0012).
+		"-c", "receive.fsckObjects=true",
+		"-c", "receive.fsck.zeroPaddedFilemode=ignore",
 		cmd,
 	}, args...)
 }

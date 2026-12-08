@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -47,7 +49,7 @@ func TestPrune(t *testing.T) {
 		4: old, 5: now.Add(-time.Hour), // 5 is inside the retention
 		6: old, 7: old,
 	}}
-	p := NewPruner(rows, DefaultRetention, slog.New(slog.DiscardHandler))
+	p := NewPruner(rows, retention, slog.New(slog.DiscardHandler))
 	p.now = func() time.Time { return now }
 	p.batch = 2
 
@@ -76,20 +78,58 @@ func TestPrune(t *testing.T) {
 	}
 }
 
-// Run logs a failed prune and stops when its context ends.
-func TestPrunerRunStops(t *testing.T) {
-	var logs bytes.Buffer
-	p := NewPruner(&fakeRows{}, DefaultRetention, slog.New(slog.NewTextHandler(&logs, nil)))
+// Run logs a failed prune, tries again after the interval, and stops when
+// its context ends.
+func TestPrunerRunLogsFailuresAndStops(t *testing.T) {
+	logs := &syncBuffer{}
+	rows := &fakeRows{err: errors.New("connection refused")}
+	p := NewPruner(rows, retention, slog.New(slog.NewTextHandler(logs, nil)))
+	p.firstDelay, p.interval = 0, time.Millisecond
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 	done := make(chan struct{})
 	go func() {
 		p.Run(ctx)
 		close(done)
 	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for strings.Count(logs.String(), `msg="outbox prune failed; trying again later"`) < 2 {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatalf("Run() did not log two failed prunes; logs:\n%s", logs)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !strings.Contains(logs.String(), `err="prune outbox: connection refused"`) {
+		t.Errorf("failed prune logged without its error:\n%s", logs)
+	}
+
+	cancel()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run() did not return after its context ended")
 	}
+}
+
+// retention is the tests' retention, as config's default.
+const retention = 7 * 24 * time.Hour
+
+// syncBuffer is a bytes.Buffer that Run's goroutine can write while the
+// test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

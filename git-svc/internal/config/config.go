@@ -204,6 +204,10 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 
 // parseRetention reads a whole number of days such as "7d", or a Go
 // duration such as "36h". It must be at least one hour.
+// maxRetention is the longest outbox retention, whatever its form: about
+// ten years.
+const maxRetention = 3650 * 24 * time.Hour
+
 func parseRetention(v string) (time.Duration, error) {
 	var d time.Duration
 	if days, ok := strings.CutSuffix(v, "d"); ok {
@@ -220,6 +224,9 @@ func parseRetention(v string) (time.Duration, error) {
 	}
 	if d < time.Hour {
 		return 0, fmt.Errorf("must be at least 1h, got %q", v)
+	}
+	if d > maxRetention {
+		return 0, fmt.Errorf("must be at most 3650d, got %q", v)
 	}
 	return d, nil
 }

@@ -110,7 +110,7 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GIT2_GITSVC_MAX_RESTORE_SIZE` | `10737418240` (10 GiB) | largest bundle `RestoreBundle` takes, in bytes; more is `RESOURCE_EXHAUSTED`. A restore needs about twice this free under `GIT2_STORAGE_ROOT`, per restore running at once (ADR 0015) |
-| `GIT2_GITSVC_OUTBOX_RETENTION` | `7d` | how long a delivered event stays in `git_svc.outbox`: days (`7d`) or a Go duration (`36h`), at least `1h`. Pending events are never deleted (ADR 0014) |
+| `GIT2_GITSVC_OUTBOX_RETENTION` | `7d` | how long a delivered event stays in `git_svc.outbox`: days (`7d`) or a Go duration (`36h`), from `1h` to `3650d`. Pending events are never deleted (ADR 0014) |
 | `GIT2_GITSVC_EVENT_SINKS` | empty | event subscribers, `host:port=type\|type`, comma-separated (e.g. `ci-svc:9090=git.v1.RepositoryPushed`). Empty: the relay is off and events wait in the outbox (ADR 0014) |
 
 ## Conventions

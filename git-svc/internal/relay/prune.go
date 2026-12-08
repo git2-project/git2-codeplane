@@ -7,11 +7,9 @@ import (
 	"time"
 )
 
-// Defaults of the Pruner (ADR 0014).
+// Defaults of the Pruner (ADR 0014). The retention comes from the caller:
+// config.DefaultOutboxRetention is its default.
 const (
-	// DefaultRetention is how long a delivered row stays in the outbox,
-	// which helps when debugging what a consumer received.
-	DefaultRetention = 7 * 24 * time.Hour
 	// PruneInterval is the time between the starts of two prunes.
 	PruneInterval = time.Hour
 	// PruneFirstDelay is the wait before the first prune after startup.
@@ -39,13 +37,20 @@ type Pruner struct {
 	log       *slog.Logger
 	batch     int
 
+	// firstDelay and interval are PruneFirstDelay and PruneInterval; tests
+	// shorten them.
+	firstDelay, interval time.Duration
+
 	// now is time.Now; tests replace it.
 	now func() time.Time
 }
 
 // NewPruner returns a Pruner that keeps delivered rows for retention.
 func NewPruner(store PruneStore, retention time.Duration, log *slog.Logger) *Pruner {
-	return &Pruner{store: store, retention: retention, log: log, batch: PruneBatch, now: time.Now}
+	return &Pruner{
+		store: store, retention: retention, log: log, batch: PruneBatch,
+		firstDelay: PruneFirstDelay, interval: PruneInterval, now: time.Now,
+	}
 }
 
 // Retention returns how long delivered rows are kept.
@@ -57,7 +62,7 @@ func (p *Pruner) Retention() time.Duration {
 // A failed prune is logged and tried again at the next interval: the rows
 // only take space meanwhile.
 func (p *Pruner) Run(ctx context.Context) {
-	timer := time.NewTimer(PruneFirstDelay)
+	timer := time.NewTimer(p.firstDelay)
 	defer timer.Stop()
 	for {
 		select {
@@ -77,7 +82,7 @@ func (p *Pruner) Run(ctx context.Context) {
 			p.log.InfoContext(ctx, "outbox pruned",
 				slog.Int("deleted", deleted), slog.Duration("retention", p.retention), slog.Duration("duration", time.Since(start)))
 		}
-		timer.Reset(max(PruneInterval-time.Since(start), 0))
+		timer.Reset(max(p.interval-time.Since(start), 0))
 	}
 }
 

@@ -61,7 +61,7 @@ This differs from the table first agreed on #33 in one place: **`UNIMPLEMENTED` 
 - **Backlog.** Events written before the relay first runs are delivered then, including those from earlier test pushes on the shared database. ci-svc treats a commit it cannot read (`NOT_FOUND` from `GetBlob`) as "no CI", so old pushes to deleted repositories start nothing.
 - **Contract.** `events.v1` is a contract change and needs CI's approval. After the merge, a codeplane tag (`v0.3.0`) and a pointer in git2's `contracts/events/` follow.
 - **Delivered rows are deleted after a retention** (added on 2026-12-04, #16). Before, the outbox kept every row with its whole payload, so it grew with every event (ADR 0007), in the database and in every backup.
-  - A pruner deletes rows whose `published_at` is older than `GIT2_GITSVC_OUTBOX_RETENTION`, 7 days by default (`7d`, or a Go duration such as `36h`; at least `1h`). The days kept help when debugging what a consumer received.
+  - A pruner deletes rows whose `published_at` is older than `GIT2_GITSVC_OUTBOX_RETENTION`, 7 days by default (`7d`, or a Go duration such as `36h`; from `1h` to `3650d` in either form). The days kept help when debugging what a consumer received.
   - A pending row (`published_at IS NULL`) is never deleted, however old: a subscriber that keeps failing still gets its events later.
   - It runs one minute after startup, then every hour, whether the relay runs or not, so rows delivered before a restart without subscribers still go. A failure is logged and tried again an hour later.
   - Each `DELETE` removes at most 1,000 rows, so no long statement runs behind the pooler. Batches follow the primary key, each after the last ID of the one before, so a prune reads every row at most once.

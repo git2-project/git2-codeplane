@@ -259,7 +259,7 @@ func TestDiffPatchesRefusesThePatchOfAnotherFile(t *testing.T) {
 	dir := e.layout.RepoPath(s.id)
 	trees := []string{s.c1, s.c2}
 
-	changes, _, err := e.svc.diffFiles(t.Context(), dir, trees)
+	changes, _, _, err := e.svc.diffFiles(t.Context(), dir, trees, maxDiffFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

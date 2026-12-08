@@ -79,6 +79,7 @@ type Service struct {
 	git               *gitcmd.Runner
 	lastCommitTimeout time.Duration
 	archives          chan struct{} // one value per open archive, at most MaxArchives
+	listTimeout       time.Duration // bounds the listings that stream: a directory, a diff's files
 }
 
 // NewService returns a Service that looks repositories up in repos and
@@ -89,6 +90,7 @@ func NewService(repos Repositories, layout *storage.Layout, git *gitcmd.Runner) 
 		layout:            layout,
 		git:               git,
 		lastCommitTimeout: defaultLastCommitTimeout,
+		listTimeout:       gitcmd.DefaultTimeout,
 		archives:          make(chan struct{}, MaxArchives),
 	}
 }

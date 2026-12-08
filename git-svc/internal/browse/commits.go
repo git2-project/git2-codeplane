@@ -135,12 +135,9 @@ func (s *Service) GetCommit(ctx context.Context, id uuid.UUID, sha string) (Comm
 // truncated reports, and patches cut as patchSplitter does. stats counts
 // every changed file.
 func (s *Service) diff(ctx context.Context, dir string, trees []string) (stats DiffStats, files []FileDiff, truncated bool, err error) {
-	changes, stats, err := s.diffFiles(ctx, dir, trees)
+	changes, stats, truncated, err := s.diffFiles(ctx, dir, trees, maxDiffFiles)
 	if err != nil {
 		return DiffStats{}, nil, false, err
-	}
-	if len(changes) > maxDiffFiles {
-		changes, truncated = changes[:maxDiffFiles], true
 	}
 	if files, err = s.diffPatches(ctx, dir, trees, changes); err != nil {
 		return DiffStats{}, nil, false, err

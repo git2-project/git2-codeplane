@@ -21,7 +21,7 @@ The task sketch for contract v0 had `CreateRepository` return `Repository` and `
   - `page_size` 0 means 50; above 100 is treated as 100; negative is `INVALID_ARGUMENT`.
   - `page_token` is opaque and tied to the `owner_id` it was issued for.
   - Results are sorted by name, case-insensitive.
-- **Errors.** `INVALID_ARGUMENT`, `NOT_FOUND` and `ALREADY_EXISTS` for caller problems; `INTERNAL` with a generic message for git-svc failures. No paths or internal details reach clients.
+- **Errors.** `INVALID_ARGUMENT`, `NOT_FOUND` and `ALREADY_EXISTS` for caller problems; `INTERNAL` with a generic message for git-svc failures. No paths or internal details reach clients. Later ADRs added `FAILED_PRECONDITION` and `ABORTED` for merges (ADR 0017), and `RESOURCE_EXHAUSTED` for a restore over its size limit (ADR 0015).
 - **No authorization in git-svc.** Callers check permissions before calling (ADR 0002).
 - **No disk paths in the API.** Repositories are identified only by ID.
 - **Events** live in `events.proto`. The event type is the full message name (`git.v1.RepositoryCreated`) and the payload is canonical protobuf JSON. `RepositoryPushed` is defined but not emitted until push over HTTPS exists.

@@ -475,6 +475,7 @@ type testEnv struct {
 	bundles gitv1.BundleServiceClient
 	pool    *pgxpool.Pool
 	layout  *storage.Layout
+	store   *storage.Store
 }
 
 // forEachMode runs test as a subtest per pgx mode, each with its own
@@ -502,7 +503,8 @@ func newTestEnv(t *testing.T, mode testdb.Mode) *testEnv {
 	}
 	// Server logs show up when a test fails or with -v.
 	log := slog.New(slog.NewTextHandler(t.Output(), nil))
-	repos := repo.NewService(pool, storage.NewStore(layout, git), log)
+	store := storage.NewStore(layout, git)
+	repos := repo.NewService(pool, store, log)
 	conn := serveBufconn(t, New(log, repos, browse.NewService(repos, layout, git), merge.NewService(repos, layout, git, log), Options{}))
 	backup := serveBufconn(t, NewBackup(log, repos, Options{}))
 
@@ -513,6 +515,7 @@ func newTestEnv(t *testing.T, mode testdb.Mode) *testEnv {
 		bundles: gitv1.NewBundleServiceClient(backup),
 		pool:    pool,
 		layout:  layout,
+		store:   store,
 	}
 }
 

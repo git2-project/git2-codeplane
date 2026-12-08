@@ -92,6 +92,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	log.Info("git found", slog.String("path", git.Path()), slog.String("version", version.String()))
 
 	store := storage.NewStore(layout, git)
+	store.SetMaxRestoreSize(cfg.MaxRestoreSize)
 	// Nothing is served yet, so no restore is running (ADR 0015). Leftovers
 	// only take disk space, so failing to remove them does not stop git-svc.
 	switch n, err := store.RemoveRestoreLeftovers(); {

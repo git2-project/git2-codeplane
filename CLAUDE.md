@@ -108,6 +108,7 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz` |
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `GIT2_GITSVC_MAX_RESTORE_SIZE` | `10737418240` (10 GiB) | largest bundle `RestoreBundle` takes, in bytes; more is `RESOURCE_EXHAUSTED`. A restore needs about twice this free under `GIT2_STORAGE_ROOT`, per restore running at once (ADR 0015) |
 | `GIT2_GITSVC_EVENT_SINKS` | empty | event subscribers, `host:port=type\|type`, comma-separated (e.g. `ci-svc:9090=git.v1.RepositoryPushed`). Empty: the relay is off and events wait in the outbox (ADR 0014) |
 
 ## Conventions
@@ -125,7 +126,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
 - **Errors.**
   - Wrap with context: `fmt.Errorf("create repository: %w", err)`.
   - Domain errors are sentinels, checked with `errors.Is` and `errors.As`.
-  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
+  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE`), `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
   - A database fault is `INTERNAL` or `UNAVAILABLE`, never `UNAUTHENTICATED`.
 - **SQL.**
   - Schema-qualify every table (`git_svc.repositories`); never rely on `search_path`.

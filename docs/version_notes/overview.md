@@ -23,6 +23,7 @@ the right month folder and add a line at the top of that month's table below.
 
 | Date | What changed | Affects | Tag |
 |---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `RestoreBundle` refuses a bundle over `GIT2_GITSVC_MAX_RESTORE_SIZE` (10 GiB by default) with `RESOURCE_EXHAUSTED` and keeps nothing. A restore needs about twice the limit free, per restore running at once. Deploy: make `git2ctl restore` check bundle sizes first and stop with a clear message. | Deploy | 🟠 Action |
 | [4 Dec](2026/12/04_12.md) | `GetArchive` writes at most 8 archives at once; a call over the limit is refused at once with `UNAVAILABLE`, before any message. ci-svc passes it on and the runner retries it, so jobs of a large burst only start a little later. | CI | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | git-svc checks the objects of every push and refuses a push with a malformed object, such as a tree entry named `..` or `.git` or a commit without an email; zero-padded modes are still accepted. The user sees git's reason. Archives stay untrusted: older pushes were not checked. | All | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | `BundleService` moved to a port of its own, `GIT2_GITSVC_BACKUP_ADDR` (for example `:9091`), and is off unless that variable is set; `:9090` answers `UNIMPLEMENTED` for it. Nobody called it over the network yet. Deploy: dial `git-svc:9091` for backups and restores. Compose does not filter by port, so bind it to git-svc's address on a backup network of its own. | Deploy | 🟠 Action |

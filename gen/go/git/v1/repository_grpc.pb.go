@@ -12,9 +12,11 @@
 //     NOT_FOUND, ALREADY_EXISTS, FAILED_PRECONDITION when the repository's
 //     state does not allow the request (for example a merge with
 //     conflicts), ABORTED when a concurrent change got in the way,
-//     UNAVAILABLE when git-svc is too busy and the call may be tried again
-//     later, and INTERNAL for failures inside git-svc. INTERNAL errors never
-//     contain file paths or other internal details.
+//     RESOURCE_EXHAUSTED when the input is larger than a limit of
+//     git-svc's configuration, UNAVAILABLE when git-svc is too busy and the
+//     call may be tried again later, and INTERNAL for failures inside
+//     git-svc. INTERNAL errors never contain file paths or other internal
+//     details.
 //   - Domain events (RepositoryCreated, ...) are defined in events.proto.
 //   - Page tokens of list RPCs are opaque: do not parse or build them. They
 //     are encoded, not encrypted, and hold the position after the last item

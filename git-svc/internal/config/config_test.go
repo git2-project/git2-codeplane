@@ -30,7 +30,7 @@ func TestParse(t *testing.T) {
 		wantErr []string // substrings that must all appear in the error
 	}{
 		{
-			name: "defaults",
+			name: "defaults, BundleService off",
 			env:  valid,
 			want: Config{
 				GRPCAddr:         DefaultGRPCAddr,
@@ -39,6 +39,7 @@ func TestParse(t *testing.T) {
 				PostgresMaxConns: DefaultPostgresMaxConns,
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
+				MaxRestoreSize:   DefaultMaxRestoreSize,
 				OutboxRetention:  DefaultOutboxRetention,
 			},
 		},
@@ -47,17 +48,20 @@ func TestParse(t *testing.T) {
 			env: func() map[string]string {
 				e := valid()
 				e[EnvGRPCAddr] = "127.0.0.1:7000"
+				e[EnvBackupAddr] = "127.0.0.1:7001"
 				e[EnvHTTPAddr] = "127.0.0.1:7080"
 				e[EnvPostgresMaxConns] = "25"
 				e[EnvDev] = "true"
 				e[EnvLogLevel] = "debug"
 				e[EnvStorageRoot] = root + string(filepath.Separator) + "sub" + string(filepath.Separator) + ".."
 				e[EnvEventSinks] = "ci-svc:9090=git.v1.RepositoryPushed"
+				e[EnvMaxRestoreSize] = "1048576"
 				e[EnvOutboxRetention] = "30d"
 				return e
 			},
 			want: Config{
 				GRPCAddr:         "127.0.0.1:7000",
+				BackupAddr:       "127.0.0.1:7001",
 				HTTPAddr:         "127.0.0.1:7080",
 				PostgresDSN:      dsn,
 				PostgresMaxConns: 25,
@@ -65,6 +69,7 @@ func TestParse(t *testing.T) {
 				Dev:              true,
 				LogLevel:         slog.LevelDebug,
 				EventSinks:       []EventSink{{Addr: "ci-svc:9090", Types: []string{"git.v1.RepositoryPushed"}}},
+				MaxRestoreSize:   1 << 20,
 				OutboxRetention:  30 * 24 * time.Hour,
 			},
 		},
@@ -82,8 +87,36 @@ func TestParse(t *testing.T) {
 				PostgresMaxConns: DefaultPostgresMaxConns,
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
+				MaxRestoreSize:   DefaultMaxRestoreSize,
 				OutboxRetention:  DefaultOutboxRetention,
 			},
+		},
+		{
+			name: "empty backup address turns BundleService off",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvBackupAddr] = ""
+				return e
+			},
+			want: Config{
+				GRPCAddr:         DefaultGRPCAddr,
+				HTTPAddr:         DefaultHTTPAddr,
+				PostgresDSN:      dsn,
+				PostgresMaxConns: DefaultPostgresMaxConns,
+				StorageRoot:      root,
+				LogLevel:         slog.LevelInfo,
+				MaxRestoreSize:   DefaultMaxRestoreSize,
+				OutboxRetention:  DefaultOutboxRetention,
+			},
+		},
+		{
+			name: "backup address on the gRPC port",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvBackupAddr] = DefaultGRPCAddr
+				return e
+			},
+			wantErr: []string{EnvBackupAddr + ": must differ from"},
 		},
 		{
 			name:    "missing required",
@@ -109,10 +142,21 @@ func TestParse(t *testing.T) {
 				e[EnvDev] = "maybe"
 				e[EnvLogLevel] = "loud"
 				e[EnvEventSinks] = "ci-svc"
+				e[EnvMaxRestoreSize] = "10GiB"
+				e[EnvBackupAddr] = "backup"
 				e[EnvOutboxRetention] = "a week"
 				return e
 			},
-			wantErr: []string{EnvGRPCAddr, EnvOutboxRetention, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+			wantErr: []string{EnvGRPCAddr, EnvBackupAddr, EnvMaxRestoreSize + ": must be a number of bytes", EnvOutboxRetention, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+		},
+		{
+			name: "restore limit of zero",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvMaxRestoreSize] = "0"
+				return e
+			},
+			wantErr: []string{EnvMaxRestoreSize + ": must be a number of bytes, at least 1"},
 		},
 		{
 			name: "max conns too large",

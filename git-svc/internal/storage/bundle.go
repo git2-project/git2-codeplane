@@ -27,6 +27,9 @@ var (
 	// ErrTrashed means the repository's directory was moved to the trash
 	// while the Store worked on it: the repository was deleted.
 	ErrTrashed = errors.New("repository moved to the trash")
+	// ErrTooLarge means Restore received more bytes than its limit (see
+	// SetMaxRestoreSize).
+	ErrTooLarge = errors.New("bundle larger than the restore limit")
 )
 
 // Names inside a restore's staging directory.
@@ -121,8 +124,10 @@ func (s *Store) RemoveRestoreLeftovers() (int, error) {
 //
 // Restore returns an error matching ErrExists if RepoPath(id) is taken,
 // before it reads anything, and one matching ErrInvalidBundle, with git's
-// message, if git cannot use the bundle. A read error of bundle is returned
-// wrapped. Only ctx bounds the call.
+// message, if git cannot use the bundle. With a size limit, it stops reading
+// at the first byte over it and returns an error matching ErrTooLarge; a
+// bundle of exactly the limit is restored. A read error of bundle is
+// returned wrapped. Only ctx bounds the call.
 func (s *Store) Restore(ctx context.Context, id uuid.UUID, branch string, bundle io.Reader) error {
 	final := s.layout.RepoPath(id)
 	if err := within(s.layout.ReposDir(), final); err != nil {
@@ -141,7 +146,7 @@ func (s *Store) Restore(ctx context.Context, id uuid.UUID, branch string, bundle
 	defer func() { _ = os.RemoveAll(staging) }() // best effort
 
 	file := filepath.Join(staging, stagedBundle)
-	size, err := saveFile(file, bundle)
+	size, err := saveFile(file, bundle, s.maxRestore)
 	if err != nil {
 		return fmt.Errorf("receive bundle: %w", err)
 	}
@@ -213,8 +218,17 @@ func (s *Store) hasRefs(ctx context.Context, dir string) (bool, error) {
 }
 
 // saveFile copies r to a new file at path and returns the number of bytes
-// written.
-func saveFile(path string, r io.Reader) (int64, error) {
+// written. With limit > 0, it reads at most limit + 1 bytes and fails with
+// ErrTooLarge when there are more than limit, so it never writes more than
+// one byte over the limit.
+func saveFile(path string, r io.Reader, limit int64) (int64, error) {
+	if limit > 0 {
+		n, err := saveFile(path, io.LimitReader(r, limit+1), 0)
+		if err == nil && n > limit {
+			err = fmt.Errorf("%w of %d bytes", ErrTooLarge, limit)
+		}
+		return n, err
+	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return 0, err

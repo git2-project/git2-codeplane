@@ -35,7 +35,7 @@ Everything else is git archive's own format:
 - every entry with the committer time;
 - a pax header that names the commit.
 
-**Untrusted content.** git-svc does not run `fsck` on pushed objects (`receive.fsckObjects` is off). So a tree can hold names that git itself would refuse to check out: a push with an entry named `..` was accepted, and git archive wrote it as `sub/..`. Symlinks can also point anywhere.
+**Untrusted content.** When this ADR was written, git-svc did not run `fsck` on pushed objects. So a tree could hold names that git itself would refuse to check out: a push with an entry named `..` was accepted, and git archive wrote it as `sub/..`. Since #19, pushes are checked and such trees are refused (ADR 0012), but repositories pushed before may still hold them, and symlinks can point anywhere.
 - The archive is safe to extract only with a tool that never writes outside its target.
 - Docker's copy into a container is such a tool. A hand-written extractor on the runner's host is not.
 - The contract says so.
@@ -46,6 +46,13 @@ Everything else is git archive's own format:
 - No size limit, as #13 asks: ci-svc stops reading at its own limit.
 - git gets 10 minutes, like `GetRawBlob`, and stops when the client goes away.
 - git archive streams, so memory stays small whatever the repository's size.
+- At most 8 archives are written at once per git-svc process (added on 2026-12-04, #30). Since git2-runner#55, every CI job asks for its commit's archive before its script starts, so a stage with many parallel jobs starts one `git archive` of the same commit per job at the same moment. Each one reads the whole tree from disk, and a burst could take git-svc's CPU and disk from the code browser and from pushes.
+  - A call over the limit is refused at once with `UNAVAILABLE`, before any message. It is not queued, as port 9080 does not queue (ADR 0012): slow readers could otherwise fill the queue. ci-svc passes `UNAVAILABLE` on to the runner, which asks again with backoff and jitter, so the jobs of a burst only start a little later.
+  - `UNAVAILABLE`, not `RESOURCE_EXHAUSTED`: it is gRPC's code for "try again later", and `RESOURCE_EXHAUSTED` reads like a quota of the caller.
+  - The slot is taken after the repository and the ref are found, so a wrong request still gets its own error, and freed when the call ends, however it ends.
+  - The pool is separate from port 9080's 32 Git operations, so a CI burst never blocks clones and pushes, and the other way round.
+  - 8 is not a throughput limit. In the devcontainer (16 CPUs, warm cache), one archive of a 5,000-file, 20 MB tree took 0.09 s and 16 at once 0.12 s. It bounds the worst case: large repositories, many pipelines at once.
+  - Only `GetArchive` has this limit. `CreateBundle` is called by backup-svc one repository at a time, and `GetRawBlob` by people browsing, so neither comes in bursts.
 
 ## Consequences
 
@@ -55,5 +62,5 @@ Everything else is git archive's own format:
   - submodules are empty directories;
   - Git LFS files are pointers;
   - line-ending attributes (`eol=crlf`) and other checkout filters are not applied. On Linux runners this matters only for files with an explicit `eol=crlf`, such as `.bat` scripts.
-- **Follow-up:** turning on `receive.fsckObjects` would refuse such trees at push time. It changes which pushes git-svc accepts, also for repositories with harmless old faults, so it needs a decision of its own.
+- **Follow-up, done in #19:** `receive.fsckObjects` now refuses such trees at push time (ADR 0012). The archive stays untrusted for the reasons above.
 - **Not done:** compression, archiving a single directory, and LFS content.

@@ -39,6 +39,7 @@ func TestArchive(t *testing.T) {
 	if err != nil || a.CommitSHA != c2 || a.Ref != "main" {
 		t.Fatalf("OpenArchive() = %+v, %v; want commit %s on main", a, err, c2)
 	}
+	defer a.Close()
 	var buf bytes.Buffer
 	if err := e.svc.WriteArchive(t.Context(), a, &buf); err != nil {
 		t.Fatal(err)
@@ -122,6 +123,7 @@ func TestOpenArchiveRefs(t *testing.T) {
 		if err != nil || a.CommitSHA != tt.want || a.Ref != tt.wantRef {
 			t.Errorf("OpenArchive(%q) = %+v, %v; want commit %s, ref %q", tt.ref, a, err, tt.want, tt.wantRef)
 		}
+		a.Close()
 	}
 
 	// The archive is of the resolved commit, not of the default branch.
@@ -129,6 +131,7 @@ func TestOpenArchiveRefs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer a.Close()
 	var buf bytes.Buffer
 	if err := e.svc.WriteArchive(t.Context(), a, &buf); err != nil {
 		t.Fatal(err)
@@ -164,6 +167,44 @@ func TestOpenArchiveErrors(t *testing.T) {
 		_, err := e.svc.OpenArchive(t.Context(), s.id, ref)
 		assertInvalid(t, "OpenArchive("+ref+")", err)
 	}
+}
+
+// At most MaxArchives archives are open at once; one more is refused at
+// once, without waiting, and a closed archive frees its slot (ADR 0016).
+func TestOpenArchiveLimit(t *testing.T) {
+	e := newEnv(t)
+	s := newSample(t, e)
+
+	open := make([]Archive, 0, MaxArchives)
+	t.Cleanup(func() {
+		for _, a := range open {
+			a.Close()
+		}
+	})
+	for range MaxArchives {
+		a, err := e.svc.OpenArchive(t.Context(), s.id, "")
+		if err != nil {
+			t.Fatalf("OpenArchive() #%d error = %v", len(open)+1, err)
+		}
+		open = append(open, a)
+	}
+	_, err := e.svc.OpenArchive(t.Context(), s.id, "")
+	wantErr(t, "OpenArchive() over the limit", err, ErrBusy)
+
+	// A wrong request still gets its own error when every slot is taken.
+	_, err = e.svc.OpenArchive(t.Context(), s.id, "nope")
+	wantErr(t, "OpenArchive(nope) over the limit", err, ErrRefNotFound)
+
+	// Closing twice frees one slot, not two.
+	open[0].Close()
+	open[0].Close()
+	a, err := e.svc.OpenArchive(t.Context(), s.id, "")
+	if err != nil {
+		t.Fatalf("OpenArchive() after Close error = %v", err)
+	}
+	open[0] = a
+	_, err = e.svc.OpenArchive(t.Context(), s.id, "")
+	wantErr(t, "OpenArchive() after one Close", err, ErrBusy)
 }
 
 // tarEntry is one entry of a tar archive, with its content.

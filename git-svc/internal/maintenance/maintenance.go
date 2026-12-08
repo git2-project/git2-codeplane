@@ -42,6 +42,16 @@ const (
 	// RepoTimeout bounds gc in one repository; the pass then goes on with the
 	// next one.
 	RepoTimeout = 30 * time.Minute
+	// SlowRepo is the gc duration from which a repository is logged with its
+	// duration, so that the repositories that cost IO show up in the logs
+	// (git-svc has no metrics yet).
+	SlowRepo = 5 * time.Second
+	// PackThreads and PackWindowMemory bound a repack: by default git uses
+	// every CPU and does not cap the memory of its delta window, and git-svc
+	// shares its host with PostgreSQL. With one thread, the window takes at
+	// most PackWindowMemory.
+	PackThreads      = 1
+	PackWindowMemory = "256m"
 )
 
 // Job runs gc in every repository, pass after pass.
@@ -51,6 +61,7 @@ type Job struct {
 	log    *slog.Logger
 
 	repoTimeout time.Duration
+	slowRepo    time.Duration
 	// beforeRepo, when set, is called before each repository's gc. Tests use
 	// it to change the disk in the middle of a pass.
 	beforeRepo func(path string)
@@ -58,7 +69,7 @@ type Job struct {
 
 // New returns a Job for the repositories in layout, run with git.
 func New(layout *storage.Layout, git *gitcmd.Runner, log *slog.Logger) *Job {
-	return &Job{layout: layout, git: git, log: log, repoTimeout: RepoTimeout}
+	return &Job{layout: layout, git: git, log: log, repoTimeout: RepoTimeout, slowRepo: SlowRepo}
 }
 
 // Run waits FirstDelay, then runs a pass every Interval until ctx ends. A
@@ -105,9 +116,14 @@ func (j *Job) Pass(ctx context.Context) PassResult {
 		if j.beforeRepo != nil {
 			j.beforeRepo(path)
 		}
+		repoStart := time.Now()
 		err := j.gc(ctx, path)
+		took := time.Since(repoStart)
 		switch {
 		case err == nil:
+			if took >= j.slowRepo {
+				j.log.InfoContext(ctx, "maintenance: slow gc", slog.String("repository", filepath.Base(path)), slog.Duration("duration", took))
+			}
 		case ctx.Err() != nil:
 			// Stopping: not a failure of the repository.
 		case isGone(path):
@@ -115,7 +131,7 @@ func (j *Job) Pass(ctx context.Context) PassResult {
 			j.log.InfoContext(ctx, "maintenance: repository gone during gc", slog.String("repository", filepath.Base(path)))
 		default:
 			res.Failed++
-			j.log.ErrorContext(ctx, "maintenance: gc failed", slog.String("repository", filepath.Base(path)), slog.String("err", err.Error()))
+			j.log.ErrorContext(ctx, "maintenance: gc failed", slog.String("repository", filepath.Base(path)), slog.Duration("duration", took), slog.String("err", err.Error()))
 		}
 	}
 	j.log.InfoContext(ctx, "maintenance pass",
@@ -130,22 +146,30 @@ func (j *Job) Pass(ctx context.Context) PassResult {
 // gc runs `git gc --auto` in the repository at path, in the foreground, so
 // that git-svc's timeout and shutdown reach it. A detached gc that hit a
 // warning would leave a gc.log, which makes later --auto runs skip the
-// repository for a day. --git-dir keeps git from looking for a repository
-// in the parent directories when path is not one. Only git-svc's hooks
-// directory is used, as for pushes (ADR 0012), so a hook inside a
-// repository never runs.
+// repository for a day.
 func (j *Job) gc(ctx context.Context, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, j.repoTimeout)
 	defer cancel()
-	err := j.git.Stream(ctx, gitcmd.StreamOptions{Dir: path},
-		"--git-dir="+path,
-		"-c", "core.hooksPath="+j.layout.HooksDir(),
-		"-c", "gc.autoDetach=false",
-		"gc", "--auto", "--quiet")
-	if err != nil {
+	args := append(j.gitFlags(path), "gc", "--auto", "--quiet")
+	if err := j.git.Stream(ctx, gitcmd.StreamOptions{Dir: path}, args...); err != nil {
 		return fmt.Errorf("git gc: %w", err)
 	}
 	return nil
+}
+
+// gitFlags returns git's options for gc in the repository at path. --git-dir
+// keeps git from looking for a repository in the parent directories when
+// path is not one. Only git-svc's hooks directory is used, as for pushes
+// (ADR 0012), so a hook inside a repository never runs. The -c flags win
+// over the repository's own config, so the repack stays bounded.
+func (j *Job) gitFlags(path string) []string {
+	return []string{
+		"--git-dir=" + path,
+		"-c", "core.hooksPath=" + j.layout.HooksDir(),
+		"-c", "gc.autoDetach=false",
+		"-c", fmt.Sprintf("pack.threads=%d", PackThreads),
+		"-c", "pack.windowMemory=" + PackWindowMemory,
+	}
 }
 
 // repositories returns the paths of the repositories on disk,

@@ -39,6 +39,48 @@ func TestPassRepacksPastTheThreshold(t *testing.T) {
 	e.git(t, busy, "fsck", "--strict", "--no-dangling")
 }
 
+// A repository whose gc takes SlowRepo or longer is logged with its
+// duration; a quicker one is not.
+func TestPassLogsSlowRepositories(t *testing.T) {
+	e := newEnv(t)
+	repo := e.newRepo(t, 1)
+	e.job.Pass(t.Context())
+	if strings.Contains(e.logs.String(), "slow gc") {
+		t.Errorf("a gc under %v was logged as slow:\n%s", SlowRepo, e.logs)
+	}
+
+	e.job.slowRepo = 0
+	e.job.Pass(t.Context())
+	if !strings.Contains(e.logs.String(), `msg="maintenance: slow gc" repository=`+filepath.Base(repo)+" duration=") {
+		t.Errorf("logs miss the slow gc of %s:\n%s", filepath.Base(repo), e.logs)
+	}
+}
+
+// The repack is bounded to one thread and a capped delta window, whatever
+// the repository's own config says: git-svc shares its host with
+// PostgreSQL.
+func TestPassBoundsTheRepack(t *testing.T) {
+	e := newEnv(t)
+	busy := e.newRepo(t, 3)
+	e.git(t, busy, "config", "gc.autoPackLimit", "2")
+	e.git(t, busy, "config", "pack.threads", "8")
+	e.git(t, busy, "config", "pack.windowMemory", "0")
+
+	for key, want := range map[string]string{"pack.threads": "1", "pack.windowMemory": "256m"} {
+		// gc's own flags, read back through git: they win over the
+		// repository's config.
+		if got := e.git(t, busy, append(e.job.gitFlags(busy), "config", key)...); got != want {
+			t.Errorf("git config %s with gc's flags = %q, want %q", key, got, want)
+		}
+	}
+	if res := e.job.Pass(t.Context()); res.Failed != 0 {
+		t.Fatalf("Pass() = %+v, want no failure", res)
+	}
+	if got := e.packs(t, busy); got != 1 {
+		t.Errorf("repository has %d packs after a bounded repack, want 1", got)
+	}
+}
+
 // gc keeps git's prune expiry: a tree that CheckMerge's merge-tree just
 // stored survives, and an unreachable object older than two weeks goes.
 func TestPassKeepsFreshUnreachableObjects(t *testing.T) {

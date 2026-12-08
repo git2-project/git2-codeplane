@@ -108,7 +108,7 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz` |
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
-| `GIT2_GITSVC_MAX_RESTORE_SIZE` | `10737418240` (10 GiB) | largest bundle `RestoreBundle` takes, in bytes; more is `RESOURCE_EXHAUSTED`. A restore needs about twice this free under `GIT2_STORAGE_ROOT` (ADR 0015) |
+| `GIT2_GITSVC_MAX_RESTORE_SIZE` | `10737418240` (10 GiB) | largest bundle `RestoreBundle` takes, in bytes; more is `RESOURCE_EXHAUSTED`. A restore needs about twice this free under `GIT2_STORAGE_ROOT`, per restore running at once (ADR 0015) |
 | `GIT2_GITSVC_EVENT_SINKS` | empty | event subscribers, `host:port=type\|type`, comma-separated (e.g. `ci-svc:9090=git.v1.RepositoryPushed`). Empty: the relay is off and events wait in the outbox (ADR 0014) |
 
 ## Conventions

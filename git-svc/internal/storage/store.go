@@ -28,7 +28,8 @@ func NewStore(layout *Layout, git *gitcmd.Runner) *Store {
 }
 
 // SetMaxRestoreSize makes Restore refuse a bundle of more than n bytes with
-// ErrTooLarge. n <= 0 removes the limit. Call it before the Store is used.
+// ErrTooLarge. n <= 0 removes the limit. Call it before the Store is used,
+// or between restores as tests do: it must not race with Restore.
 func (s *Store) SetMaxRestoreSize(n int64) {
 	s.maxRestore = max(n, 0)
 }

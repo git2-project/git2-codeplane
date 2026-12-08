@@ -37,8 +37,8 @@ const (
 	DefaultGRPCAddr         = ":9090"
 	DefaultHTTPAddr         = ":9080"
 	DefaultPostgresMaxConns = 10
-	// DefaultMaxRestoreSize is 10 GiB: a restore needs about twice that
-	// free under the storage root (ADR 0015).
+	// DefaultMaxRestoreSize is 10 GiB: each restore that runs at once needs
+	// about twice that free under the storage root (ADR 0015).
 	DefaultMaxRestoreSize int64 = 10 << 30
 )
 

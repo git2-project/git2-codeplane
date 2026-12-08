@@ -91,7 +91,7 @@ Keeping writes in a service of their own makes every caller that can move a bran
   - `update-ref <ref> <new> <old>` moves the branch.
 - **`CheckMerge` writes objects.** `merge-tree` stores the merged tree, and blobs with conflict markers for conflicting files, even when no commit is made.
   - Objects are content-addressed, and git skips an object that exists. Checking the same two tips again writes nothing new, so the objects grow with pushes to the branches, not with views of the merge request.
-  - Nothing references them, so `git gc` prunes them once they are older than its expiry (two weeks by default). The maintenance job that ADR 0012 lists as a TODO must keep an expiry: `--prune=now` could remove a tree that a running `MergeBranches` is about to commit.
+  - Nothing references them, so `git gc` prunes them once they are older than its expiry (two weeks by default). The maintenance job (ADR 0012, #29) keeps git's expiry for that reason: `--prune=now` could remove a tree that a running `MergeBranches` is about to commit.
 - **When the update is refused,** git-svc reads the branch again:
   - if it moved, the merge is computed again, up to three times, with a short pause in between;
   - if it did not move, git failed for another reason, which is an `INTERNAL` error, not `ABORTED`.

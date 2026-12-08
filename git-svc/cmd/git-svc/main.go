@@ -31,6 +31,7 @@ import (
 	"github.com/git2-project/git2-codeplane/git-svc/internal/config"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/db"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/maintenance"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/merge"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/relay"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
@@ -133,6 +134,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	defer stopRelay()
+	defer startMaintenance(ctx, log, maintenance.New(layout, git, log))()
 
 	listen := (&net.ListenConfig{}).Listen
 	grpcLis, err := listen(ctx, "tcp", cfg.GRPCAddr)
@@ -221,6 +223,26 @@ func startRelay(ctx context.Context, log *slog.Logger, sinks []config.EventSink,
 		closeAll()
 		log.Info("event relay stopped")
 	}, nil
+}
+
+// startMaintenance runs job, which repacks the repositories every hour
+// outside requests (ADR 0012). The returned stop function stops it and
+// waits until git has exited; serve calls it before it returns.
+func startMaintenance(ctx context.Context, log *slog.Logger, job *maintenance.Job) (stop func()) {
+	jobCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		job.Run(jobCtx)
+	}()
+	log.Info("maintenance started",
+		slog.Duration("first_pass_in", maintenance.FirstDelay),
+		slog.Duration("interval", maintenance.Interval))
+	return func() {
+		cancel()
+		<-done
+		log.Info("maintenance stopped")
+	}
 }
 
 // servable is what serveUntilDone runs: server.Server and smarthttp.Server.

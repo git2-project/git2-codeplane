@@ -113,7 +113,19 @@ The limits are constants. They become configuration when someone needs to change
 - Only the objects a push sends are checked. Objects stored before this change are not checked again, and a later push may reuse them, so archives stay untrusted (ADR 0016). `git fsck` finds them if we ever need to.
 - Cost: a first push of 93,624 objects (a 99 MiB pack) took 3.9 s instead of 3.6 s (git 2.42, Windows host).
 
-**No maintenance inside a push.** `receive.autogc` is off, so a push never starts `git gc`. Repositories are not repacked yet; a maintenance job that runs `git maintenance` outside requests is a TODO, next to the sweeper of ADR 0005.
+**No maintenance inside a push.** `receive.autogc` is off, so a push never starts `git gc`. Since 2026-12-04 (#29), a job outside requests does it instead (package `maintenance`):
+- **What.** Every hour, starting one minute after git-svc starts, it walks `<root>/repositories/<shard>/<id>.git` and runs `git gc --auto` in each repository, one at a time, in a fixed order.
+- **`--auto`.** git makes the same cheap check that `receive.autogc` would make after a push: gc does real work only past about 6,700 loose objects or 50 packs, so a quiet repository costs almost nothing.
+- **A bounded repack** (Deploy's review of #41): `pack.threads=1` and `pack.windowMemory=256m`, passed with `-c` so they win over a repository's own config. By default git repacks on every CPU with no cap on its delta window's memory, and git-svc shares its host with PostgreSQL, with no CPU or memory limit in Compose. One thread makes a large repack slower, which a background job can afford.
+- **A full repack needs room:** while it runs, it holds the old packs and the new one, so about the repository's pack size again in free space under the storage root.
+- **Slow repositories are logged:** a gc that takes 5 seconds or more is logged at INFO with its repository and duration, as git-svc has no metrics yet.
+- **In the foreground** (`gc.autoDetach=false`), under git-svc's control: 30 minutes per repository, and SIGTERM on shutdown, which waits for git to exit. A detached gc that hit a warning would leave a `gc.log`, which makes later `--auto` runs skip the repository for a day.
+- **git's prune expiry is kept** (two weeks by default), never `--prune=now`. `MergeBranches` commits a tree that `merge-tree` stored moments before (ADR 0017), and a push's objects are unreferenced until its refs move.
+- **The disk, not the database,** decides what is a repository. That needs no database and sees exactly what takes space. Repositories being created or restored are under `tmp/` until complete, so they are never visited. A repository deleted during its gc is logged at INFO and skipped; any other failure at ERROR, and the pass goes on.
+- **`--git-dir` and git-svc's hooks directory** are passed explicitly, so git never searches parent directories for a repository and no hook inside a repository runs (`pre-auto-gc`).
+- **No lock against backups.** `git bundle create` may read a pack that gc is replacing: an open pack stays readable after it is deleted on Linux, and git looks for packs again when an object is missing. Checked by hand in the devcontainer (git 2.39.5): `gc --auto` merged 41 packs (200 MB) into one while six `git bundle create --all` ran; all six bundles cloned and passed `fsck --strict`. Deploy repeated it on the image's git (Alpine 3.22, git 2.49.1, which writes cruft packs by default): `gc --auto` merged 40 packs into one next to six `git bundle create --all` and five pushes, and left alone the five packs that arrived during the repack. Every push succeeded, the repository passed `fsck --strict --no-dangling`, and all six bundles cloned and passed fsck.
+- **Constants, not configuration,** and no off switch, as for the other limits here.
+- **Not done here:** purging `trash/` and the orphan sweeper (ADR 0005).
 
 ## Consequences
 
@@ -129,5 +141,5 @@ The limits are constants. They become configuration when someone needs to change
   ```sh
   git -c http.extraHeader="X-Git2-User-Id: <user-uuid>" push
   ```
-- **Repositories grow** one pack per push until maintenance exists.
+- **Repositories are repacked in the background.** One pack per push accumulates until the hourly job's `gc --auto` passes git's threshold; then the storage volume sees CPU and disk use for a while, one repository at a time.
 - **Tests** run real git on both sides over HTTP: without a database through fakes, and with PostgreSQL in both pgx modes. On a Windows host the hook runs through Git for Windows' `sh`.

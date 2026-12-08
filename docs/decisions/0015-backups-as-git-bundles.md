@@ -74,7 +74,8 @@ One rule covers both directions: zero bytes means an empty repository.
   - backup-svc calls `ListAllRepositories`, then `CreateBundle` for each repository, after `pg_dump`.
   - A tar entry needs its size first, so backup-svc writes each bundle to a temporary file, as it must for the `pg_dump` output anyway.
   - `git2ctl restore` loads the database, then calls `RestoreBundle` for each bundle.
-  - backup-svc and the restore need to reach git-svc's gRPC port on the instance network.
+  - backup-svc and the restore need to reach git-svc's backup port (`GIT2_GITSVC_BACKUP_ADDR`, usually `:9091`) on the instance network. Nothing else may reach it.
+  - In Kubernetes, a NetworkPolicy on that port keeps everyone else away. Compose cannot do this: containers on one network reach every port of each other, whatever `expose` says. There `GIT2_GITSVC_BACKUP_ADDR` must name git-svc's address on a network that only git-svc, backup-svc and the restore share. The port alone separates nothing.
 - **The pg_dump window.** The rows come from the moment of `pg_dump`, and the bundles from a little later.
   - A repository **created** in between is bundled but has no row. `RestoreBundle` answers `NOT_FOUND`, and the restore skips it. No orphan directory is created, so the sweeper the snapshot format mentions is not needed for this case.
   - A repository **deleted** in between has a live row but no bundle. After the bundles, `git2ctl restore` can call `ListAllRepositories` and send `RestoreBundle` with no data for each repository: those already restored answer `ALREADY_EXISTS`, and the missing ones come back empty. Deploy decides whether to do this.
@@ -93,3 +94,10 @@ Both were raised in Deploy's review of git2-codeplane #17, and each has a follow
 - **A port of its own.** BundleService shares `:9090` with RepositoryService, which the gateway and dash-api call, so the network cannot keep them away from it.
   - The risk today is small. `RestoreBundle` writes only a live repository that has no files, and never replaces files. `CreateBundle` reads nothing that `CommitService` does not. The real risk is a full disk, the item above.
   - The plan is a variable such as `GIT2_GITSVC_BACKUP_ADDR`: a listener for BundleService alone, which Deploy opens only to backup-svc and `git2ctl restore`. With it set, `:9090` no longer serves BundleService.
+  - **Done on 2026-12-04 (#21).** A second gRPC server serves BundleService and health on `GIT2_GITSVC_BACKUP_ADDR`, with the same interceptors, reflection only with `GIT2_GITSVC_DEV`, and the same graceful shutdown. `:9090` no longer serves BundleService, whatever the variable says, so a caller that reaches only `:9090` cannot back up or restore. Whether a caller reaches only `:9090` is up to the network: a NetworkPolicy in Kubernetes, the listen address on a backup network in Compose (see Consequences). Nobody called BundleService over the network yet (git2-deploy's snapshot writer has a `BundleSource` interface but no gRPC client), so moving it broke nothing.
+  - **Off unless set** (Deploy's review of #39). `GIT2_GITSVC_BACKUP_ADDR` has no default: unset or empty, git-svc opens no backup port and nothing serves BundleService. A default of `:9091` would listen on every interface, which in Compose opens BundleService to every container on the network. No deployment would use it as it is either: Compose needs git-svc's address on the backup network, and Helm sets the value itself. So a forgotten variable leaves the port closed, not open. For development, `env.example` sets `:9091`.
+  - **The network is the only protection, for now** (Deploy's review of #39). The backup port has no mTLS and no token.
+    - git-svc's other gRPC services trust the network too: their callers, such as dash-api, check permissions before they call.
+    - Once the network is separated, only backup-svc and the restore reach the port, and both are meant to read every repository.
+    - `RestoreBundle` writes only a live repository that has no files, and never replaces files.
+    - If the platform moves its internal traffic to mTLS, the backup port moves with it. A token for this port alone is not planned.

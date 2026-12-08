@@ -41,7 +41,10 @@ const (
 // Only backup-svc and `git2ctl restore` may call it. Unlike the other
 // services, it reads repositories whatever their owner, and RestoreBundle
 // writes a repository from the caller's data. Services that act for a user
-// (gateway, dash-api) must never call it.
+// (gateway, dash-api) must never call it. So it is served on a port of its
+// own, git-svc's backup port (GIT2_GITSVC_BACKUP_ADDR, usually :9091),
+// with the health service only; the main gRPC port does not serve it.
+// Unless that variable is set, git-svc does not serve BundleService at all.
 //
 // A backup runs pg_dump first, which saves the repository rows with the
 // rest of the database, then ListAllRepositories, then CreateBundle for
@@ -158,7 +161,10 @@ type BundleService_RestoreBundleClient = grpc.ClientStreamingClient[RestoreBundl
 // Only backup-svc and `git2ctl restore` may call it. Unlike the other
 // services, it reads repositories whatever their owner, and RestoreBundle
 // writes a repository from the caller's data. Services that act for a user
-// (gateway, dash-api) must never call it.
+// (gateway, dash-api) must never call it. So it is served on a port of its
+// own, git-svc's backup port (GIT2_GITSVC_BACKUP_ADDR, usually :9091),
+// with the health service only; the main gRPC port does not serve it.
+// Unless that variable is set, git-svc does not serve BundleService at all.
 //
 // A backup runs pg_dump first, which saves the repository rows with the
 // rest of the database, then ListAllRepositories, then CreateBundle for

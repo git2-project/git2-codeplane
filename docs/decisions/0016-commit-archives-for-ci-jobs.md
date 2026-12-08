@@ -35,7 +35,7 @@ Everything else is git archive's own format:
 - every entry with the committer time;
 - a pax header that names the commit.
 
-**Untrusted content.** git-svc does not run `fsck` on pushed objects (`receive.fsckObjects` is off). So a tree can hold names that git itself would refuse to check out: a push with an entry named `..` was accepted, and git archive wrote it as `sub/..`. Symlinks can also point anywhere.
+**Untrusted content.** When this ADR was written, git-svc did not run `fsck` on pushed objects. So a tree could hold names that git itself would refuse to check out: a push with an entry named `..` was accepted, and git archive wrote it as `sub/..`. Since #19, pushes are checked and such trees are refused (ADR 0012), but repositories pushed before may still hold them, and symlinks can point anywhere.
 - The archive is safe to extract only with a tool that never writes outside its target.
 - Docker's copy into a container is such a tool. A hand-written extractor on the runner's host is not.
 - The contract says so.
@@ -62,5 +62,5 @@ Everything else is git archive's own format:
   - submodules are empty directories;
   - Git LFS files are pointers;
   - line-ending attributes (`eol=crlf`) and other checkout filters are not applied. On Linux runners this matters only for files with an explicit `eol=crlf`, such as `.bat` scripts.
-- **Follow-up:** turning on `receive.fsckObjects` would refuse such trees at push time. It changes which pushes git-svc accepts, also for repositories with harmless old faults, so it needs a decision of its own.
+- **Follow-up, done in #19:** `receive.fsckObjects` now refuses such trees at push time (ADR 0012). The archive stays untrusted for the reasons above.
 - **Not done:** compression, archiving a single directory, and LFS content.

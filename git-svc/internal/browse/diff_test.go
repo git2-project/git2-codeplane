@@ -29,7 +29,7 @@ func TestPatchSplitter(t *testing.T) {
 	// anywhere in a write.
 	for _, chunk := range []int{len(samplePatch), 1, 3, 7} {
 		stopped := false
-		p := &patchSplitter{want: 3, stop: func() { stopped = true }, atStart: true}
+		p := &patchSplitter{want: 3, limit: maxTotalPatch, stop: func() { stopped = true }, atStart: true}
 		for i := 0; i < len(samplePatch); i += chunk {
 			_, _ = p.Write([]byte(samplePatch[i:min(i+chunk, len(samplePatch))]))
 		}
@@ -54,7 +54,7 @@ func TestPatchSplitterStopsAtTotal(t *testing.T) {
 	// Sections that each fit the per-file limit, until the total is full:
 	// the one that overflows is cut, and git is stopped.
 	stopped := false
-	p := &patchSplitter{want: 100, stop: func() { stopped = true }, atStart: true}
+	p := &patchSplitter{want: 100, limit: maxTotalPatch, stop: func() { stopped = true }, atStart: true}
 	hunk := "@@ -0,0 +1 @@\n+" + strings.Repeat("z", maxFilePatch-100) + "\n"
 	fit := maxTotalPatch / len(hunk)
 	for i := 0; i < 100 && !stopped; i++ {
@@ -67,7 +67,7 @@ func TestPatchSplitterStopsAtTotal(t *testing.T) {
 
 func TestPatchSplitterStopsAtWant(t *testing.T) {
 	stopped := false
-	p := &patchSplitter{want: 1, stop: func() { stopped = true }, atStart: true}
+	p := &patchSplitter{want: 1, limit: maxTotalPatch, stop: func() { stopped = true }, atStart: true}
 	_, _ = p.Write([]byte(samplePatch))
 	if !stopped || len(p.sections) != 1 || string(p.sections[0].hunks) != "@@ -1 +1,2 @@\n a\n+b\n" {
 		t.Errorf("stopped %v with %d sections, want stopped after the first", stopped, len(p.sections))
@@ -77,7 +77,7 @@ func TestPatchSplitterStopsAtWant(t *testing.T) {
 func TestPatchSplitterLongLine(t *testing.T) {
 	// A single line longer than the per-file limit, written in pieces: the
 	// file is cut, memory stays bounded, and the next file still splits.
-	p := &patchSplitter{want: 2, stop: func() {}, atStart: true}
+	p := &patchSplitter{want: 2, limit: maxTotalPatch, stop: func() {}, atStart: true}
 	_, _ = p.Write([]byte("diff --git a/min.js b/min.js\n@@ -0,0 +1 @@\n+"))
 	piece := []byte(strings.Repeat("x", 4096))
 	for range maxFilePatch/len(piece) + 2 {
@@ -156,6 +156,34 @@ func TestCheckPath(t *testing.T) {
 	for _, bad := range []string{"/a", "a/", "a//b", ".", "..", "a/../b", "a/./b", "a\x00b", "\xff", strings.Repeat("a", maxPathLen+1)} {
 		if err := checkPath(bad); err == nil {
 			t.Errorf("checkPath(%q) = nil, want an error", bad)
+		}
+	}
+}
+
+// Long paths leave less room for patches, so that paths and patches stay
+// under maxDiffBytes together.
+func TestPatchBudget(t *testing.T) {
+	withPaths := func(sizes ...int) []change {
+		var cs []change
+		for _, n := range sizes {
+			cs = append(cs, change{FileDiff: FileDiff{OldPath: strings.Repeat("o", n/2), NewPath: strings.Repeat("n", n-n/2)}})
+		}
+		return cs
+	}
+	room := maxDiffBytes - maxTotalPatch
+	for _, tt := range []struct {
+		name    string
+		changes []change
+		want    int
+	}{
+		{"no files", nil, maxTotalPatch},
+		{"short paths", withPaths(20, 30), maxTotalPatch},
+		{"paths that just fit", withPaths(room/2, room-room/2), maxTotalPatch},
+		{"one byte more", withPaths(room/2, room-room/2+1), maxTotalPatch - 1},
+		{"paths over the whole budget", withPaths(maxDiffBytes, 10), 0},
+	} {
+		if got := patchBudget(tt.changes); got != tt.want {
+			t.Errorf("%s: patchBudget() = %d, want %d", tt.name, got, tt.want)
 		}
 	}
 }

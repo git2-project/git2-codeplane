@@ -175,7 +175,7 @@ func TestBrowseOverGRPC(t *testing.T) {
 			t.Errorf("README.md diff = %v", f)
 		}
 		if f := commit.GetFiles()[1]; f.GetNewPath() != "docs/large.txt" || !f.GetTruncated() || f.GetPatch() != nil {
-			t.Errorf("docs/large.txt diff = %v, want truncated (one line over 64 KiB)", f)
+			t.Errorf("docs/large.txt diff = %v, want truncated (one line over 256 KiB)", f)
 		}
 
 		// Errors keep their codes and never leak internal details.

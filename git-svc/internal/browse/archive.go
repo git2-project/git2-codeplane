@@ -5,22 +5,42 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/google/uuid"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 )
 
+// MaxArchives is how many archives one Service writes at once. Each one is a
+// git archive that reads a whole tree, and CI asks for many at the same
+// moment, so the rest are refused with ErrBusy instead of waiting; the
+// caller tries again later (ADR 0016).
+const MaxArchives = 8
+
+// ErrBusy is returned by OpenArchive when MaxArchives archives are open.
+var ErrBusy = errors.New("too many archives at once")
+
 // Archive is a commit found by OpenArchive, ready to be written by
-// WriteArchive.
+// WriteArchive. It holds one of the MaxArchives slots until Close.
 type Archive struct {
 	Ref       string // the request's ref, or the default branch
 	CommitSHA string
 	dir       string
+	release   func()
+}
+
+// Close frees the archive's slot. Calling it again does nothing.
+func (a Archive) Close() {
+	if a.release != nil {
+		a.release()
+	}
 }
 
 // OpenArchive finds the commit at ref (the default branch if empty), for
-// WriteArchive. A repository without commits has no ref to archive.
+// WriteArchive, and takes a slot for it. A repository without commits has no
+// ref to archive. When MaxArchives archives are open, it returns ErrBusy.
+// The caller must Close the archive once it is written or abandoned.
 func (s *Service) OpenArchive(ctx context.Context, id uuid.UUID, ref string) (Archive, error) {
 	r, err := s.open(ctx, id)
 	if err != nil {
@@ -33,7 +53,16 @@ func (s *Service) OpenArchive(ctx context.Context, id uuid.UUID, ref string) (Ar
 	if err != nil {
 		return Archive{}, err
 	}
-	return Archive{Ref: res.ref, CommitSHA: res.commit, dir: r.dir}, nil
+	// The slot is taken after the cheap lookups, so that a wrong request
+	// still gets its own error, and before git archive starts.
+	select {
+	case s.archives <- struct{}{}:
+	default:
+		return Archive{}, ErrBusy
+	}
+	var once sync.Once
+	release := func() { once.Do(func() { <-s.archives }) }
+	return Archive{Ref: res.ref, CommitSHA: res.commit, dir: r.dir, release: release}, nil
 }
 
 // WriteArchive writes the files of a's commit to w as a tar archive, exactly

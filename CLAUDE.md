@@ -32,12 +32,12 @@ Read `docs/decisions/` (what is decided and why) before changing anything they c
 
 ```
 .devcontainer/          Go 1.26, git, psql, make + a throwaway PostgreSQL for tests
-git-svc/cmd/git-svc     main: config, startup checks, gRPC and HTTP servers, event relay, graceful shutdown
+git-svc/cmd/git-svc     main: config, startup checks, gRPC (main and backup port) and HTTP servers, event relay, graceful shutdown
 git-svc/internal/
   browse                reads branches, tags, directories, files and commits with diffs (ADR 0013); archives a commit for CI jobs (ADR 0016); compares two refs for merge requests (ADR 0017)
   config                env parsing and validation
   gitcmd                the only place that executes git
-  merge                 checks and does merges for merge requests: merge-tree, commit-tree, update-ref; records a merge as a push (ADR 0017)
+  merge                 checks and does merges for merge requests, and deletes branches: merge-tree, commit-tree, update-ref; records each as a push (ADR 0017)
   storage               on-disk layout; create, trash and remove bare repositories; bundle and restore them
   db                    PostgreSQL pool (pooler-aware), schema check
   outbox                writes events into git_svc.outbox inside a transaction
@@ -55,7 +55,7 @@ docs/version_notes/     one note per change other lanes must know about; overvie
 env.example             template for .env
 ```
 
-A request flows `server → repo → (storage, db, outbox)`. `repo` knows nothing about gRPC; `server` knows no business rules. BundleService (backups, ADR 0015) takes the same path: `repo` checks the row, `storage` runs `git bundle` and the restore. Reads of repository content (RefService, CommitService, DiffService) flow `server → browse`, which asks `repo` only whether the repository is live. Merges (OperationService) flow `server → merge`, which asks `repo` whether the repository is live and records each merge with `repo`, as a push. Git clients take the other door: `smarthttp` runs `git upload-pack` / `git receive-pack` itself and calls `repo` only to look the repository up and to record a push.
+A request flows `server → repo → (storage, db, outbox)`. `repo` knows nothing about gRPC; `server` knows no business rules. BundleService (backups, ADR 0015) takes the same path: `repo` checks the row, `storage` runs `git bundle` and the restore. Reads of repository content (RefService, CommitService, DiffService) flow `server → browse`, which asks `repo` only whether the repository is live. Merges and branch deletions (OperationService) flow `server → merge`, which asks `repo` whether the repository is live and records each one with `repo`, as a push. Git clients take the other door: `smarthttp` runs `git upload-pack` / `git receive-pack` itself and calls `repo` only to look the repository up and to record a push.
 
 ## Development
 
@@ -66,7 +66,7 @@ Open the repo in the devcontainer (VS Code → *Reopen in Container*). It provid
 ```bash
 cp env.example .env    # POSTGRES_DSN: the same shared DSN as in the git2 repo
 make tests             # every test; Postgres tests run because TEST_POSTGRES_DSN is set
-make run               # git-svc: gRPC on :9090, HTTP on :9080; Ctrl-C stops it
+make run               # git-svc: gRPC on :9090, backups on :9091, HTTP on :9080; Ctrl-C stops it
 ```
 
 Until the shared DB has the `git_svc` schema (the migration must be merged in git2 first), point `POSTGRES_DSN` at the test database: `postgres://git2:git2@postgres:5432/git2_test?sslmode=disable`.
@@ -103,7 +103,8 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `POSTGRES_MAX_CONNS` | `10` | connection pool size, 1 to 1000 |
 | `TEST_POSTGRES_DSN` | unset | throwaway DB for Postgres tests; they skip when it is unset. Never the shared DB |
 | `GIT2_STORAGE_ROOT` | required | absolute path; holds `repositories/`, `tmp/`, `trash/`, `home/`, `hooks/`. Must allow executing files (the push hook); git-svc checks this at startup |
-| `GIT2_GITSVC_GRPC_ADDR` | `:9090` | gRPC listen address |
+| `GIT2_GITSVC_GRPC_ADDR` | `:9090` | gRPC listen address: every service except BundleService |
+| `GIT2_GITSVC_BACKUP_ADDR` | unset (off) | gRPC listen address of BundleService and health only, for backup-svc and `git2ctl restore` (ADR 0015). Unset or empty: BundleService is off. `env.example` sets `:9091` for development |
 | `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz` |
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
@@ -125,7 +126,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
 - **Errors.**
   - Wrap with context: `fmt.Errorf("create repository: %w", err)`.
   - Domain errors are sentinels, checked with `errors.Is` and `errors.As`.
-  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE`) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
+  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE`), `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
   - A database fault is `INTERNAL` or `UNAVAILABLE`, never `UNAUTHENTICATED`.
 - **SQL.**
   - Schema-qualify every table (`git_svc.repositories`); never rely on `search_path`.

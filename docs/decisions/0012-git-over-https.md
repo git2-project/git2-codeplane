@@ -106,6 +106,13 @@ The 5 minutes match the gateway's idle timeout (git2-deploy, `docs/api/gateway.m
 
 The limits are constants. They become configuration when someone needs to change them.
 
+**Malformed objects are refused** (added on 2026-12-04, #19). `receive-pack` runs with `receive.fsckObjects=true`, so git checks every object a push sends. Before, a tree entry named `..` was stored and later came out of `git archive` as `sub/..` (ADR 0016).
+- One bad object refuses the whole push, and no ref moves. The client sees git's reason, for example `remote: error: object <sha>: hasDotdot: contains '..'`.
+- `receive.fsck.zeroPaddedFilemode=ignore`: old tools wrote modes such as `0100644`. They are harmless, and refusing them would block importing old projects. Every other check stays an error until a real push needs one relaxed.
+- `receive.*`, not `transfer.*`: `transfer.fsckObjects` would also check the `git fetch` of a bundle restore (ADR 0015), and an old backup must still restore.
+- Only the objects a push sends are checked. Objects stored before this change are not checked again, and a later push may reuse them, so archives stay untrusted (ADR 0016). `git fsck` finds them if we ever need to.
+- Cost: a first push of 93,624 objects (a 99 MiB pack) took 3.9 s instead of 3.6 s (git 2.42, Windows host).
+
 **No maintenance inside a push.** `receive.autogc` is off, so a push never starts `git gc`. Repositories are not repacked yet; a maintenance job that runs `git maintenance` outside requests is a TODO, next to the sweeper of ADR 0005.
 
 ## Consequences

@@ -28,7 +28,9 @@ type Tag struct {
 	Annotated bool
 	Message   string // message of an annotated tag
 
-	nested string // raw name of a tag that points to another tag, until Commit is found
+	raw       string // the name as git printed it, which need not be UTF-8
+	commitSHA string // the commit it leads to directly or through one tag, until Commit is read
+	nested    bool   // it points to another tag, so Commit is found by peeling
 }
 
 // BranchPage is one page of ListBranches.
@@ -45,6 +47,10 @@ type TagPage struct {
 
 // ListBranches returns one page of branches whose name contains query
 // (case-insensitively): the default branch first, then by name.
+//
+// Only the names and tips of all branches are read; the commits are read
+// for this page only, so the cost does not grow with the size of the
+// commits on other pages.
 func (s *Service) ListBranches(ctx context.Context, id uuid.UUID, query string, pageSize int32, pageToken string) (BranchPage, error) {
 	if len(query) > maxQueryLen {
 		return BranchPage{}, invalid("query", fmt.Sprintf("must be at most %d bytes", maxQueryLen))
@@ -57,7 +63,7 @@ func (s *Service) ListBranches(ctx context.Context, id uuid.UUID, query string, 
 	if err != nil {
 		return BranchPage{}, err
 	}
-	records, err := s.forEachRef(ctx, r.dir, "refs/heads/", append([]string{"refname:strip=2"}, commitAtoms...))
+	records, err := s.forEachRef(ctx, r.dir, []string{"refname:strip=2", "objectname"}, "refs/heads/")
 	if err != nil {
 		return BranchPage{}, err
 	}
@@ -69,11 +75,8 @@ func (s *Service) ListBranches(ctx context.Context, id uuid.UUID, query string, 
 		if !strings.Contains(strings.ToLower(name), query) {
 			continue
 		}
-		c, err := parseCommit(rec[1:])
-		if err != nil {
-			return BranchPage{}, err
-		}
-		b := Branch{Name: name, Commit: c, Default: rec[0] == r.defaultBranch}
+		// Commit holds only the tip until the page is known.
+		b := Branch{Name: name, Commit: Commit{SHA: rec[1]}, Default: rec[0] == r.defaultBranch}
 		key := refKey{Rank: 1, Name: []byte(rec[0])}
 		if b.Default {
 			key.Rank = 0
@@ -81,21 +84,30 @@ func (s *Service) ListBranches(ctx context.Context, id uuid.UUID, query string, 
 		items = append(items, sorted[Branch]{key: key, item: b})
 	}
 	page, next := paginate(items, after, size, id)
+
+	shas := make([]string, len(page))
+	for i, b := range page {
+		shas[i] = b.Commit.SHA
+	}
+	commits, err := s.readCommits(ctx, r.dir, shas)
+	if err != nil {
+		return BranchPage{}, err
+	}
+	for i := range page {
+		page[i].Commit = commits[page[i].Commit.SHA]
+	}
 	return BranchPage{Branches: page, NextPageToken: next}, nil
 }
 
-// tagAtoms describe a tag: its name and type, its date, its message and
-// signature, then the commit it points to through an annotated tag (the "*"
-// atoms), then the commit a lightweight tag points to directly.
-var tagAtoms = func() []string {
-	atoms := []string{"refname:strip=2", "objecttype", "creatordate:unix", "contents", "contents:signature", "*objecttype"}
-	for _, a := range commitAtoms {
-		atoms = append(atoms, "*"+a)
-	}
-	return append(atoms, commitAtoms...)
-}()
+// tagAtoms describe a tag for sorting and paging: its name, its object and
+// that object's type, its date, and the object an annotated tag points to.
+var tagAtoms = []string{"refname:strip=2", "objectname", "objecttype", "creatordate:unix", "*objectname", "*objecttype"}
 
 // ListTags returns one page of tags, newest first, then by name.
+//
+// Only the names, objects and dates of all tags are read; messages and
+// commits are read for this page only, so the cost does not grow with the
+// messages of tags on other pages.
 func (s *Service) ListTags(ctx context.Context, id uuid.UUID, pageSize int32, pageToken string) (TagPage, error) {
 	size, after, err := pageArgs(id, pageSize, pageToken)
 	if err != nil {
@@ -105,52 +117,82 @@ func (s *Service) ListTags(ctx context.Context, id uuid.UUID, pageSize int32, pa
 	if err != nil {
 		return TagPage{}, err
 	}
-	records, err := s.forEachRef(ctx, r.dir, "refs/tags/", tagAtoms)
+	records, err := s.forEachRef(ctx, r.dir, tagAtoms, "refs/tags/")
 	if err != nil {
 		return TagPage{}, err
 	}
 
 	items := make([]sorted[Tag], 0, len(records))
 	for _, rec := range records {
-		t := Tag{Name: clean(rec[0])}
-		const peeled, direct = 6, 6 + commitFields
-		switch rec[1] {
+		t := Tag{Name: clean(rec[0]), raw: rec[0]}
+		switch rec[2] {
 		case "tag":
 			t.Annotated = true
-			t.Message = tagMessage(rec[3], rec[4])
 			switch rec[5] {
 			case "commit":
-				c, err := parseCommit(rec[peeled : peeled+commitFields])
-				if err != nil {
-					return TagPage{}, err
-				}
-				t.Commit = &c
+				t.commitSHA = rec[4]
 			case "tag":
-				t.nested = rec[0]
+				t.nested = true
 			}
 		case "commit":
-			c, err := parseCommit(rec[direct : direct+commitFields])
-			if err != nil {
-				return TagPage{}, err
-			}
-			t.Commit = &c
+			t.commitSHA = rec[1]
 		}
 		// A missing date (a tag object without a tagger) sorts as oldest.
-		date, _ := strconv.ParseInt(rec[2], 10, 64)
+		date, _ := strconv.ParseInt(rec[3], 10, 64)
 		items = append(items, sorted[Tag]{key: refKey{Time: date, Name: []byte(rec[0])}, item: t})
 	}
 	page, next := paginate(items, after, size, id)
-	// Only this page's nested tags cost git calls, so pushing many of them
-	// cannot slow down every request.
-	for i := range page {
-		if page[i].nested == "" {
-			continue
-		}
-		if page[i].Commit, err = s.peelTag(ctx, r.dir, page[i].nested); err != nil {
-			return TagPage{}, err
-		}
+	if err := s.completeTags(ctx, r.dir, page); err != nil {
+		return TagPage{}, err
 	}
 	return TagPage{Tags: page, NextPageToken: next}, nil
+}
+
+// completeTags reads the messages and commits of one page of tags. A tag
+// deleted since the page was listed keeps no message; its objects are still
+// there, so its commit is found.
+func (s *Service) completeTags(ctx context.Context, dir string, page []Tag) error {
+	var annotated, shas []string
+	for _, t := range page {
+		if t.Annotated {
+			annotated = append(annotated, "refs/tags/"+t.raw)
+		}
+		if t.commitSHA != "" {
+			shas = append(shas, t.commitSHA)
+		}
+	}
+
+	messages := map[string]string{}
+	if len(annotated) > 0 {
+		records, err := s.forEachRef(ctx, dir, []string{"refname", "contents", "contents:signature"}, annotated...)
+		if err != nil {
+			return err
+		}
+		for _, rec := range records {
+			messages[rec[0]] = tagMessage(rec[1], rec[2])
+		}
+	}
+	commits, err := s.readCommits(ctx, dir, shas)
+	if err != nil {
+		return err
+	}
+
+	for i := range page {
+		t := &page[i]
+		t.Message = messages["refs/tags/"+t.raw]
+		switch {
+		case t.commitSHA != "":
+			c := commits[t.commitSHA]
+			t.Commit = &c
+		case t.nested:
+			// Only this page's nested tags cost git calls, so pushing many
+			// of them cannot slow down every request.
+			if t.Commit, err = s.peelTag(ctx, dir, t.raw); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // tagMessage returns the message of an annotated tag from its %(contents),

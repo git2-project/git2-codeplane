@@ -9,6 +9,10 @@
 //     repository's default branch. A branch wins over a tag with the same
 //     name. Each answer carries the commit it read, so links built from it
 //     stay stable when the branch moves.
+//   - A full SHA that names a commit always means that commit, even when a
+//     branch or tag has the same name. When no commit has that SHA, it is
+//     tried as a branch and then as a tag, so a branch named like a SHA is
+//     found by its short name. "refs/heads/<name>" always means the branch.
 //   - The default branch does not exist until something is pushed to it. A
 //     repository with commits only on other branches answers NOT_FOUND to
 //     an empty ref; ListBranches shows what it has.
@@ -111,11 +115,16 @@ type CommitServiceClient interface {
 	//
 	// There is no size limit: a client that has its own stops reading.
 	//
+	// At most 8 archives are written at once. A call over that limit is
+	// refused at once with UNAVAILABLE, before any message, and is not
+	// queued; try it again after a pause.
+	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, or ref breaks the
 	//     rules above.
 	//   - NOT_FOUND: the repository or the ref does not exist; a repository
 	//     without commits has no ref.
+	//   - UNAVAILABLE: 8 archives are being written already.
 	GetArchive(ctx context.Context, in *GetArchiveRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetArchiveResponse], error)
 	// ListCommits returns one page of the commits reachable from a ref,
 	// newest first (git log order), optionally only those that changed a
@@ -132,9 +141,12 @@ type CommitServiceClient interface {
 	// GetCommit returns one commit with its changes against its first parent
 	// (against nothing for a root commit).
 	//
-	// At most 300 files are listed. Patches are cut at 64 KiB per file and
-	// 1 MiB per commit; a file whose patch was cut has truncated = true and
-	// no patch.
+	// At most 300 files are listed. Patches are cut at 256 KiB per file and
+	// 2 MiB per commit; a file whose patch was cut has truncated = true and
+	// no patch. The listed files' paths and their patches take at most 3 MiB
+	// together, so when the paths are very long, fewer patches fit. The
+	// answer then stays under gRPC's default message limit of 4 MiB, unless
+	// the commit's own message is very large.
 	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, sha is not 7 to 40
@@ -291,11 +303,16 @@ type CommitServiceServer interface {
 	//
 	// There is no size limit: a client that has its own stops reading.
 	//
+	// At most 8 archives are written at once. A call over that limit is
+	// refused at once with UNAVAILABLE, before any message, and is not
+	// queued; try it again after a pause.
+	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, or ref breaks the
 	//     rules above.
 	//   - NOT_FOUND: the repository or the ref does not exist; a repository
 	//     without commits has no ref.
+	//   - UNAVAILABLE: 8 archives are being written already.
 	GetArchive(*GetArchiveRequest, grpc.ServerStreamingServer[GetArchiveResponse]) error
 	// ListCommits returns one page of the commits reachable from a ref,
 	// newest first (git log order), optionally only those that changed a
@@ -312,9 +329,12 @@ type CommitServiceServer interface {
 	// GetCommit returns one commit with its changes against its first parent
 	// (against nothing for a root commit).
 	//
-	// At most 300 files are listed. Patches are cut at 64 KiB per file and
-	// 1 MiB per commit; a file whose patch was cut has truncated = true and
-	// no patch.
+	// At most 300 files are listed. Patches are cut at 256 KiB per file and
+	// 2 MiB per commit; a file whose patch was cut has truncated = true and
+	// no patch. The listed files' paths and their patches take at most 3 MiB
+	// together, so when the paths are very long, fewer patches fit. The
+	// answer then stays under gRPC's default message limit of 4 MiB, unless
+	// the commit's own message is very large.
 	//
 	// Errors:
 	//   - INVALID_ARGUMENT: repository_id is not a UUID, sha is not 7 to 40

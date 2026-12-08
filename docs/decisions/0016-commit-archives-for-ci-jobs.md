@@ -47,7 +47,7 @@ Everything else is git archive's own format:
 - git gets 10 minutes, like `GetRawBlob`, and stops when the client goes away.
 - git archive streams, so memory stays small whatever the repository's size.
 - At most 8 archives are written at once per git-svc process (added on 2026-12-04, #30). Since git2-runner#55, every CI job asks for its commit's archive before its script starts, so a stage with many parallel jobs starts one `git archive` of the same commit per job at the same moment. Each one reads the whole tree from disk, and a burst could take git-svc's CPU and disk from the code browser and from pushes.
-  - A call over the limit is refused at once with `UNAVAILABLE`, before any message. It is not queued, as port 9080 does not queue (ADR 0012): slow readers could otherwise fill the queue. ci-svc already retries `UNAVAILABLE` and the runner backs off, so the jobs of a burst only start a little later.
+  - A call over the limit is refused at once with `UNAVAILABLE`, before any message. It is not queued, as port 9080 does not queue (ADR 0012): slow readers could otherwise fill the queue. ci-svc passes `UNAVAILABLE` on to the runner, which asks again with backoff and jitter, so the jobs of a burst only start a little later.
   - `UNAVAILABLE`, not `RESOURCE_EXHAUSTED`: it is gRPC's code for "try again later", and `RESOURCE_EXHAUSTED` reads like a quota of the caller.
   - The slot is taken after the repository and the ref are found, so a wrong request still gets its own error, and freed when the call ends, however it ends.
   - The pool is separate from port 9080's 32 Git operations, so a CI burst never blocks clones and pushes, and the other way round.

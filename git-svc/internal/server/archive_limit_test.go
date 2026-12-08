@@ -83,7 +83,10 @@ func TestGetArchiveLimit(t *testing.T) {
 	}
 	wantFreeSlot("a complete stream")
 
-	// Failed: the ref does not exist.
+	// Failed before a slot is taken: the ref does not exist, so OpenArchive
+	// refuses the call before it takes a slot, and no slot may leak. A failure
+	// while the slot is held is freed by the same deferred Close as the
+	// canceled call below.
 	stream, err = commits.GetArchive(ctx, &gitv1.GetArchiveRequest{RepositoryId: id.String(), Ref: "nope"})
 	if err != nil {
 		t.Fatal(err)

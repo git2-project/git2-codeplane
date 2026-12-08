@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
@@ -149,7 +150,9 @@ func (s *Service) MergeBranches(ctx context.Context, req Request) (Result, error
 			return Result{}, err
 		}
 		if moved {
-			s.record(ctx, req, tgt, next)
+			s.record(ctx, req.RepositoryID, req.MergerID, repo.RefUpdate{
+				Ref: "refs/heads/" + req.TargetBranch, OldSHA: tgt, NewSHA: next, Forced: repo.ForcedNo,
+			})
 			return Result{OldTargetSHA: tgt, NewTargetSHA: next}, nil
 		}
 		// The target moved after it was read: merge again with its new tip
@@ -250,27 +253,22 @@ func (s *Service) updateRef(ctx context.Context, dir, branch, next, old string) 
 	return false, fmt.Errorf("update branch: %w", err)
 }
 
-// record writes the RepositoryPushed event of a merge that moved the
-// target. The merge has happened, so the event is written even if the
-// caller is gone; if it cannot be written, the loss is logged, as for a
-// push (ADR 0012).
-func (s *Service) record(ctx context.Context, req Request, old, next string) {
+// record writes the RepositoryPushed event of a ref update that a merge or
+// a deletion made on behalf of pusher. The update has happened, so the
+// event is written even if the caller is gone; if it cannot be written, the
+// loss is logged, as for a push (ADR 0012).
+func (s *Service) record(ctx context.Context, id, pusher uuid.UUID, u repo.RefUpdate) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
 	defer cancel()
-	err := s.repos.RecordPush(ctx, repo.Push{
-		RepositoryID: req.RepositoryID,
-		PusherID:     req.MergerID,
-		RefUpdates: []repo.RefUpdate{{
-			Ref: "refs/heads/" + req.TargetBranch, OldSHA: old, NewSHA: next, Forced: repo.ForcedNo,
-		}},
-	})
-	log := s.log.With(slog.String("repository_id", req.RepositoryID.String()))
+	err := s.repos.RecordPush(ctx, repo.Push{RepositoryID: id, PusherID: pusher, RefUpdates: []repo.RefUpdate{u}})
+	log := s.log.With(slog.String("repository_id", id.String()))
 	switch {
 	case errors.Is(err, repo.ErrNotFound):
-		log.InfoContext(ctx, "repository deleted during the merge; no RepositoryPushed event")
+		log.InfoContext(ctx, "repository deleted meanwhile; no RepositoryPushed event", slog.String("ref", u.Ref))
 	case err != nil:
-		log.ErrorContext(ctx, "merge not recorded: RepositoryPushed is lost",
-			slog.String("branch", req.TargetBranch), slog.String("new_sha", next), slog.String("err", err.Error()))
+		log.ErrorContext(ctx, "ref update not recorded: RepositoryPushed is lost",
+			slog.String("ref", u.Ref), slog.String("old_sha", u.OldSHA), slog.String("new_sha", u.NewSHA),
+			slog.String("err", err.Error()))
 	}
 }
 
@@ -294,7 +292,7 @@ func (r Request) validate() error {
 	if r.Strategy < StrategyMergeCommit || r.Strategy > StrategyFastForward {
 		return invalid("strategy", "must be set")
 	}
-	if !isFullSHA(r.ExpectedSourceSHA) {
+	if !gitcmd.IsFullSHA(r.ExpectedSourceSHA) {
 		return invalid("expected_source_sha", "must be a full 40-character lowercase SHA")
 	}
 	if r.Strategy == StrategyFastForward {

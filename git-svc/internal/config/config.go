@@ -21,6 +21,7 @@ import (
 // Environment variable names read by Load.
 const (
 	EnvGRPCAddr         = "GIT2_GITSVC_GRPC_ADDR"
+	EnvBackupAddr       = "GIT2_GITSVC_BACKUP_ADDR"
 	EnvHTTPAddr         = "GIT2_GITSVC_HTTP_ADDR"
 	EnvPostgresDSN      = "POSTGRES_DSN"
 	EnvPostgresMaxConns = "POSTGRES_MAX_CONNS"
@@ -41,6 +42,10 @@ const (
 type Config struct {
 	// GRPCAddr is the host:port the gRPC server listens on.
 	GRPCAddr string
+	// BackupAddr is the host:port of a second gRPC server that serves only
+	// BundleService and health, for backup-svc and git2ctl restore (ADR
+	// 0015). Empty, the default, turns BundleService off.
+	BackupAddr string
 	// HTTPAddr is the host:port of the HTTP server: Git's smart HTTP
 	// protocol (clone, fetch, push) and the health endpoints.
 	HTTPAddr string
@@ -99,6 +104,19 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 	}
 	if _, _, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
 		errs = append(errs, fmt.Errorf("%s: %w", EnvHTTPAddr, err))
+	}
+
+	// Unlike the other addresses, it has no default: unset or empty, no
+	// backup port is opened and BundleService is off (ADR 0015).
+	if v, ok := lookup(EnvBackupAddr); ok {
+		cfg.BackupAddr = strings.TrimSpace(v)
+	}
+	if cfg.BackupAddr != "" {
+		if _, _, err := net.SplitHostPort(cfg.BackupAddr); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", EnvBackupAddr, err))
+		} else if cfg.BackupAddr == cfg.GRPCAddr || cfg.BackupAddr == cfg.HTTPAddr {
+			errs = append(errs, fmt.Errorf("%s: must differ from %s and %s, got %q", EnvBackupAddr, EnvGRPCAddr, EnvHTTPAddr, cfg.BackupAddr))
+		}
 	}
 
 	if v, ok := lookup(EnvPostgresDSN); ok && v != "" {

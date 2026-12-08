@@ -503,8 +503,23 @@ func newTestEnv(t *testing.T, mode testdb.Mode) *testEnv {
 	// Server logs show up when a test fails or with -v.
 	log := slog.New(slog.NewTextHandler(t.Output(), nil))
 	repos := repo.NewService(pool, storage.NewStore(layout, git), log)
-	srv := New(log, repos, browse.NewService(repos, layout, git), merge.NewService(repos, layout, git, log), Options{})
+	conn := serveBufconn(t, New(log, repos, browse.NewService(repos, layout, git), merge.NewService(repos, layout, git, log), Options{}))
+	backup := serveBufconn(t, NewBackup(log, repos, Options{}))
 
+	return &testEnv{
+		client:  gitv1.NewRepositoryServiceClient(conn),
+		refs:    gitv1.NewRefServiceClient(conn),
+		commits: gitv1.NewCommitServiceClient(conn),
+		bundles: gitv1.NewBundleServiceClient(backup),
+		pool:    pool,
+		layout:  layout,
+	}
+}
+
+// serveBufconn serves srv over an in-memory listener until the test ends,
+// and returns a client connection to it.
+func serveBufconn(t *testing.T, srv *Server) *grpc.ClientConn {
+	t.Helper()
 	lis := bufconn.Listen(1 << 20)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(func() {
@@ -512,7 +527,6 @@ func newTestEnv(t *testing.T, mode testdb.Mode) *testEnv {
 		defer cancel()
 		srv.Shutdown(ctx)
 	})
-
 	conn, err := grpc.NewClient("passthrough:///bufconn",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return lis.DialContext(ctx) }),
 		grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -520,15 +534,7 @@ func newTestEnv(t *testing.T, mode testdb.Mode) *testEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-
-	return &testEnv{
-		client:  gitv1.NewRepositoryServiceClient(conn),
-		refs:    gitv1.NewRefServiceClient(conn),
-		commits: gitv1.NewCommitServiceClient(conn),
-		bundles: gitv1.NewBundleServiceClient(conn),
-		pool:    pool,
-		layout:  layout,
-	}
+	return conn
 }
 
 // newOwner returns a fresh owner ID and deletes the owner's rows when the

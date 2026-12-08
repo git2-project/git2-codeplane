@@ -25,8 +25,9 @@ import (
 )
 
 // These tests call DiffService and OperationService over gRPC, as dash-api
-// does. The repository's row and the events come from a fake, so no
-// database is needed; packages browse and merge test the engine itself.
+// does, and RefService to check branches. The repository's row and the
+// events come from a fake, so no database is needed; packages browse and
+// merge test the engine itself.
 
 // branchRepo is the one live repository of these tests, and keeps the
 // events of its merges.
@@ -62,10 +63,12 @@ type branchFixture struct {
 	repo  *branchRepo
 	diff  gitv1.DiffServiceClient
 	ops   gitv1.OperationServiceClient
+	refs  gitv1.RefServiceClient
 	base  string
 	main  string
 	feat  string
 	confl string
+	dir   string // the bare repository
 }
 
 func newBranchFixture(t *testing.T) *branchFixture {
@@ -79,6 +82,7 @@ func newBranchFixture(t *testing.T) *branchFixture {
 		t.Fatal(err)
 	}
 	f := &branchFixture{repo: &branchRepo{id: uuid.New()}}
+	f.dir = layout.RepoPath(f.repo.id)
 	if err := storage.NewStore(layout, git).Init(t.Context(), f.repo.id, "main"); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +124,7 @@ func newBranchFixture(t *testing.T) *branchFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	f.diff, f.ops = gitv1.NewDiffServiceClient(conn), gitv1.NewOperationServiceClient(conn)
+	f.diff, f.ops, f.refs = gitv1.NewDiffServiceClient(conn), gitv1.NewOperationServiceClient(conn), gitv1.NewRefServiceClient(conn)
 	return f
 }
 

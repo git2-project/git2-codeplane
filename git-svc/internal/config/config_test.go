@@ -29,7 +29,7 @@ func TestParse(t *testing.T) {
 		wantErr []string // substrings that must all appear in the error
 	}{
 		{
-			name: "defaults",
+			name: "defaults, BundleService off",
 			env:  valid,
 			want: Config{
 				GRPCAddr:         DefaultGRPCAddr,
@@ -45,6 +45,7 @@ func TestParse(t *testing.T) {
 			env: func() map[string]string {
 				e := valid()
 				e[EnvGRPCAddr] = "127.0.0.1:7000"
+				e[EnvBackupAddr] = "127.0.0.1:7001"
 				e[EnvHTTPAddr] = "127.0.0.1:7080"
 				e[EnvPostgresMaxConns] = "25"
 				e[EnvDev] = "true"
@@ -55,6 +56,7 @@ func TestParse(t *testing.T) {
 			},
 			want: Config{
 				GRPCAddr:         "127.0.0.1:7000",
+				BackupAddr:       "127.0.0.1:7001",
 				HTTPAddr:         "127.0.0.1:7080",
 				PostgresDSN:      dsn,
 				PostgresMaxConns: 25,
@@ -81,6 +83,31 @@ func TestParse(t *testing.T) {
 			},
 		},
 		{
+			name: "empty backup address turns BundleService off",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvBackupAddr] = ""
+				return e
+			},
+			want: Config{
+				GRPCAddr:         DefaultGRPCAddr,
+				HTTPAddr:         DefaultHTTPAddr,
+				PostgresDSN:      dsn,
+				PostgresMaxConns: DefaultPostgresMaxConns,
+				StorageRoot:      root,
+				LogLevel:         slog.LevelInfo,
+			},
+		},
+		{
+			name: "backup address on the gRPC port",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvBackupAddr] = DefaultGRPCAddr
+				return e
+			},
+			wantErr: []string{EnvBackupAddr + ": must differ from"},
+		},
+		{
 			name:    "missing required",
 			env:     func() map[string]string { return map[string]string{} },
 			wantErr: []string{EnvPostgresDSN + ": required", EnvStorageRoot + ": required"},
@@ -104,9 +131,10 @@ func TestParse(t *testing.T) {
 				e[EnvDev] = "maybe"
 				e[EnvLogLevel] = "loud"
 				e[EnvEventSinks] = "ci-svc"
+				e[EnvBackupAddr] = "backup"
 				return e
 			},
-			wantErr: []string{EnvGRPCAddr, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+			wantErr: []string{EnvGRPCAddr, EnvBackupAddr, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
 		},
 		{
 			name: "max conns too large",

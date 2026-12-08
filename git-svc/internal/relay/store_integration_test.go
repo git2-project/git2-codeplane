@@ -154,3 +154,60 @@ func ids(events []relay.Event) []int64 {
 	}
 	return out
 }
+
+// DeletePublished removes delivered rows published before the cutoff, in ID
+// order and batch by batch, and never a pending row or a newer one. Other
+// tests share the database, so only this test's rows are back-dated to
+// 1970, and the cutoff is in 1971: no other row can match (ADR 0011).
+func TestPGStoreDeletePublished(t *testing.T) {
+	for _, mode := range testdb.Modes {
+		t.Run(string(mode), func(t *testing.T) {
+			pool := testdb.Open(t, mode)
+			store := relay.NewPGStore(pool)
+			repoID := uuid.New()
+			for range 5 {
+				writeEvent(t, pool, repoID, &gitv1.RepositoryDeleted{Id: repoID.String(), OccurredAt: timestamppb.Now()})
+			}
+			own := ownPending(t, store, repoID)
+			if len(own) != 5 {
+				t.Fatalf("Pending() has %d of our events, want 5", len(own))
+			}
+			// Rows 0-2 were delivered long ago, row 3 just now, row 4 never.
+			if err := store.MarkPublished(t.Context(), ids(own[:4])); err != nil {
+				t.Fatal(err)
+			}
+			for i, ev := range own[:3] {
+				if _, err := pool.Exec(t.Context(), `UPDATE git_svc.outbox SET published_at = $2 WHERE id = $1`,
+					ev.ID, time.Date(1970, 1, 1, 0, 0, i, 0, time.UTC)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cutoff := time.Date(1971, 1, 1, 0, 0, 0, 0, time.UTC)
+
+			n, last, err := store.DeletePublished(t.Context(), cutoff, 0, 2)
+			if err != nil || n != 2 || last != own[1].ID {
+				t.Fatalf("DeletePublished(first batch) = %d, %d, %v; want 2 rows up to %d", n, last, err, own[1].ID)
+			}
+			n, last, err = store.DeletePublished(t.Context(), cutoff, last, 2)
+			if err != nil || n != 1 || last != own[2].ID {
+				t.Fatalf("DeletePublished(second batch) = %d, %d, %v; want 1 row, %d", n, last, err, own[2].ID)
+			}
+			n, last, err = store.DeletePublished(t.Context(), cutoff, last, 2)
+			if err != nil || n != 0 || last != own[2].ID {
+				t.Fatalf("DeletePublished(third batch) = %d, %d, %v; want nothing after %d", n, last, err, own[2].ID)
+			}
+
+			var left []int64
+			rows, err := pool.Query(t.Context(), `SELECT id FROM git_svc.outbox WHERE aggregate_id = $1 ORDER BY id`, repoID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if left, err = pgx.CollectRows(rows, pgx.RowTo[int64]); err != nil {
+				t.Fatal(err)
+			}
+			if want := []int64{own[3].ID, own[4].ID}; !slices.Equal(left, want) {
+				t.Errorf("rows left = %v, want the recent one and the pending one %v", left, want)
+			}
+		})
+	}
+}

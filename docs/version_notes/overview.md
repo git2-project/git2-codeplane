@@ -23,6 +23,7 @@ the right month folder and add a line at the top of that month's table below.
 
 | Date | What changed | Affects | Tag |
 |---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | git-svc deletes delivered events from `git_svc.outbox` after `GIT2_GITSVC_OUTBOX_RETENTION` (7 days by default); pending events are never deleted. No migration. | Deploy, CI | 🟢 New |
 | [4 Dec](2026/12/04_12.md) | git-svc repacks its repositories in the background: every hour, `git gc --auto` in each one, one at a time, stopped on shutdown. A repack runs on one thread with a capped delta window, and briefly needs about the repository's pack size again in free space. Nothing to configure. | Deploy | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | `RestoreBundle` refuses a bundle over `GIT2_GITSVC_MAX_RESTORE_SIZE` (10 GiB by default) with `RESOURCE_EXHAUSTED` and keeps nothing. A restore needs about twice the limit free, per restore running at once. Deploy: make `git2ctl restore` check bundle sizes first and stop with a clear message. | Deploy | 🟠 Action |
 | [4 Dec](2026/12/04_12.md) | `GetArchive` writes at most 8 archives at once; a call over the limit is refused at once with `UNAVAILABLE`, before any message. ci-svc passes it on and the runner retries it, so jobs of a large burst only start a little later. | CI | ⚪ FYI |

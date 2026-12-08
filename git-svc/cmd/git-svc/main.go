@@ -135,6 +135,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	}
 	defer stopRelay()
 	defer startMaintenance(ctx, log, maintenance.New(layout, git, log))()
+	defer startPruner(ctx, log, relay.NewPruner(relay.NewPGStore(pool), cfg.OutboxRetention, log))()
 
 	listen := (&net.ListenConfig{}).Listen
 	grpcLis, err := listen(ctx, "tcp", cfg.GRPCAddr)
@@ -242,6 +243,25 @@ func startMaintenance(ctx context.Context, log *slog.Logger, job *maintenance.Jo
 		cancel()
 		<-done
 		log.Info("maintenance stopped")
+	}
+}
+
+// startPruner runs pruner, which deletes delivered outbox rows older than
+// the retention (ADR 0014). It runs whether or not the relay does: rows
+// delivered before a restart without subscribers still go. The returned
+// stop function stops it; serve calls it before the database pool closes.
+func startPruner(ctx context.Context, log *slog.Logger, pruner *relay.Pruner) (stop func()) {
+	pruneCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pruner.Run(pruneCtx)
+	}()
+	log.Info("outbox pruner started", slog.Duration("retention", pruner.Retention()),
+		slog.Duration("interval", relay.PruneInterval))
+	return func() {
+		cancel()
+		<-done
 	}
 }
 

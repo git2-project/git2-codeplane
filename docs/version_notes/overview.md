@@ -23,6 +23,7 @@ the right month folder and add a line at the top of that month's table below.
 
 | Date | What changed | Affects | Tag |
 |---|---|---|---|
+| [4 Dec](2026/12/04_12.md) | `GetArchive` writes at most 8 archives at once; a call over the limit is refused at once with `UNAVAILABLE`, before any message. ci-svc passes it on and the runner retries it, so jobs of a large burst only start a little later. | CI | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | git-svc checks the objects of every push and refuses a push with a malformed object, such as a tree entry named `..` or `.git` or a commit without an email; zero-padded modes are still accepted. The user sees git's reason. Archives stay untrusted: older pushes were not checked. | All | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | `BundleService` moved to a port of its own, `GIT2_GITSVC_BACKUP_ADDR` (for example `:9091`), and is off unless that variable is set; `:9090` answers `UNIMPLEMENTED` for it. Nobody called it over the network yet. Deploy: dial `git-svc:9091` for backups and restores. Compose does not filter by port, so bind it to git-svc's address on a backup network of its own. | Deploy | 🟠 Action |
 | [4 Dec](2026/12/04_12.md) | `ListBranches` and `ListTags` read only the commits and tag messages of the requested page: 200 branches on a commit with a 1 MiB message no longer cost 713 MiB per call. A commit with an `encoding` header now shows the same title and names as in `ListCommits` and `GetCommit`. | Dash | ⚪ FYI |

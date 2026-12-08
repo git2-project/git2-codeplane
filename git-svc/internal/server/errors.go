@@ -47,6 +47,8 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.Aborted, "the branch is being updated; try again")
 	case errors.Is(err, merge.ErrDefaultBranch):
 		return status.Error(codes.FailedPrecondition, "the default branch cannot be deleted")
+	case errors.Is(err, browse.ErrBusy):
+		return status.Error(codes.Unavailable, "too many archives at once, try again")
 	case errors.Is(err, browse.ErrPathNotFound):
 		return status.Error(codes.NotFound, "path not found")
 	case errors.Is(err, browse.ErrCommitNotFound):

@@ -26,9 +26,12 @@ import (
 func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 	var invalid *repo.ValidationError
 	var refusal *merge.Refusal
+	var tooLarge *repo.TooLargeError
 	switch {
 	case errors.As(err, &invalid):
 		return status.Error(codes.InvalidArgument, invalid.Error())
+	case errors.As(err, &tooLarge):
+		return status.Error(codes.ResourceExhausted, tooLarge.Error())
 	case errors.As(err, &refusal):
 		return refusalStatus(ctx, log, refusal)
 	case errors.Is(err, repo.ErrNotFound):
@@ -41,6 +44,14 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.FailedPrecondition, "base and head have no common history")
 	case errors.Is(err, merge.ErrTargetBusy):
 		return status.Error(codes.Aborted, "the target branch kept moving; try again")
+	case errors.Is(err, merge.ErrBranchMoved):
+		return status.Error(codes.Aborted, "the branch no longer points to expected_sha")
+	case errors.Is(err, merge.ErrBranchBusy):
+		return status.Error(codes.Aborted, "the branch is being updated; try again")
+	case errors.Is(err, merge.ErrDefaultBranch):
+		return status.Error(codes.FailedPrecondition, "the default branch cannot be deleted")
+	case errors.Is(err, browse.ErrBusy):
+		return status.Error(codes.Unavailable, "too many archives at once, try again")
 	case errors.Is(err, browse.ErrPathNotFound):
 		return status.Error(codes.NotFound, "path not found")
 	case errors.Is(err, browse.ErrCommitNotFound):

@@ -46,8 +46,8 @@ type DiffServiceClient interface {
 	// nothing is stored. After a push to head, the next call includes it.
 	//
 	// The changes follow GetCommit's rules: renames are detected, at most 300
-	// files are listed, and patches are cut at 64 KiB per file and 1 MiB in
-	// total.
+	// files are listed, and patches are cut at 256 KiB per file and 2 MiB in
+	// total, less when the files' paths are very long.
 	//
 	// When base already contains head (nothing to merge), the answer has
 	// ahead_by = 0 and no commits or files. That is not an error.
@@ -94,8 +94,8 @@ type DiffServiceServer interface {
 	// nothing is stored. After a push to head, the next call includes it.
 	//
 	// The changes follow GetCommit's rules: renames are detected, at most 300
-	// files are listed, and patches are cut at 64 KiB per file and 1 MiB in
-	// total.
+	// files are listed, and patches are cut at 256 KiB per file and 2 MiB in
+	// total, less when the files' paths are very long.
 	//
 	// When base already contains head (nothing to merge), the answer has
 	// ahead_by = 0 and no commits or files. That is not an error.

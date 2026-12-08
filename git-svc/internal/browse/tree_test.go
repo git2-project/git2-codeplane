@@ -149,6 +149,43 @@ func TestGetTreeRefs(t *testing.T) {
 	}
 }
 
+// A branch or tag can be named like a full SHA, for example one preview
+// branch per commit. Its short name finds it when no commit has that SHA; a
+// full SHA that names a commit still means the commit (ADR 0013).
+func TestGetTreeRefNamedLikeSHA(t *testing.T) {
+	e := newEnv(t)
+	s := newSample(t, e)
+	noBranch := strings.Repeat("a", 40) // no object has these IDs
+	noTag := strings.Repeat("b", 40)
+	s.w.git(t, 0, "", "branch", noBranch, s.c1)
+	s.w.git(t, 0, "", "tag", noTag, s.c2)
+	// A branch named after commit c2 that points at c1.
+	s.w.git(t, 0, "", "branch", s.c2, s.c1)
+	// A branch named after a blob, which is an object but not a commit.
+	blob := s.w.git(t, 0, "", "rev-parse", s.c1+":README.md")
+	s.w.git(t, 0, "", "branch", blob, s.c1)
+	s.w.push(t, "refs/heads/"+noBranch, "refs/tags/"+noTag, "refs/heads/"+s.c2, "refs/heads/"+blob)
+
+	for _, tt := range []struct {
+		name, ref, want string
+	}{
+		{"branch, no such object", noBranch, s.c1},
+		{"tag, no such object", noTag, s.c2},
+		{"full branch ref", "refs/heads/" + noBranch, s.c1},
+		{"the commit wins over a branch of its name", s.c2, s.c2},
+		{"that branch by its full ref", "refs/heads/" + s.c2, s.c1},
+		{"branch named after a blob", blob, s.c1},
+	} {
+		tree, err := e.svc.GetTree(t.Context(), s.id, tt.ref, "")
+		if err != nil || tree.CommitSHA != tt.want || tree.Ref != tt.ref {
+			t.Errorf("%s: GetTree(%q) = commit %s, ref %q, %v; want %s", tt.name, tt.ref, tree.CommitSHA, tree.Ref, err, tt.want)
+		}
+	}
+
+	_, err := e.svc.GetTree(t.Context(), s.id, strings.Repeat("c", 40), "")
+	wantErr(t, "GetTree(cccc…)", err, ErrRefNotFound)
+}
+
 func TestGetTreeErrors(t *testing.T) {
 	e := newEnv(t)
 	s := newSample(t, e)

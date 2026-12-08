@@ -186,6 +186,9 @@ func (s *commitServer) GetArchive(req *gitv1.GetArchiveRequest, stream grpc.Serv
 	if err != nil {
 		return toStatus(ctx, s.log, err)
 	}
+	// The slot is freed however the call ends: complete, failed, or
+	// canceled by the client.
+	defer a.Close()
 	if err := stream.Send(&gitv1.GetArchiveResponse{CommitSha: a.CommitSHA}); err != nil {
 		return err
 	}

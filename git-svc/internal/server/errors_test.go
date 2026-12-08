@@ -37,6 +37,7 @@ func TestToStatus(t *testing.T) {
 		{"not found wrapped", fmt.Errorf("get repository: %w", repo.ErrNotFound), codes.NotFound, "repository not found", ""},
 		{"already exists wrapped", fmt.Errorf("%w: %q", repo.ErrAlreadyExists, "payments"), codes.AlreadyExists, "the owner already has a repository with this name", ""},
 		{"files exist wrapped", fmt.Errorf("restore repository: %w", repo.ErrFilesExist), codes.AlreadyExists, "the repository already has its files", ""},
+		{"restore too large", &repo.TooLargeError{Limit: 1024}, codes.ResourceExhausted, "the bundle is larger than the restore limit of 1024 bytes (GIT2_GITSVC_MAX_RESTORE_SIZE)", ""},
 		{"ref not found", browse.ErrRefNotFound, codes.NotFound, "ref not found", ""},
 		{"path not found", browse.ErrPathNotFound, codes.NotFound, "path not found", ""},
 		{"commit not found", fmt.Errorf("get commit: %w", browse.ErrCommitNotFound), codes.NotFound, "commit not found", ""},

@@ -288,7 +288,8 @@ func TestGetCommitLimits(t *testing.T) {
 	// total limit.
 	line := strings.Repeat("y", 99) + "\n"
 	files := map[string]string{"huge.txt": strings.Repeat(line, maxFilePatch/len(line)+10)}
-	perFile := (maxFilePatch - 1024) / len(line) // lines that fit in one patch
+	// Lines that fit in one patch, where each line also has its "+".
+	perFile := (maxFilePatch - 1024) / (len(line) + 1)
 	for i := range maxTotalPatch/(perFile*len(line)) + 3 {
 		files[fmt.Sprintf("part/p%02d.txt", i)] = strings.Repeat(line, perFile)
 	}

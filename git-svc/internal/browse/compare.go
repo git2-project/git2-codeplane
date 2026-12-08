@@ -101,7 +101,7 @@ func checkCompared(field, ref string) error {
 	if ref == "" {
 		return invalid(field, "is required")
 	}
-	if isFullSHA(ref) {
+	if gitcmd.IsFullSHA(ref) {
 		return nil
 	}
 	name := ref
@@ -139,7 +139,7 @@ func (s *Service) mergeBase(ctx context.Context, dir, a, b string) (string, erro
 		return "", fmt.Errorf("find merge base: %w", err)
 	}
 	sha := strings.TrimSpace(string(out))
-	if !isFullSHA(sha) {
+	if !gitcmd.IsFullSHA(sha) {
 		return "", fmt.Errorf("unexpected git merge-base output: %q", out)
 	}
 	return sha, nil

@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,10 +47,16 @@ const (
 	maxBlobBytes   = 1 << 20
 	binaryProbe    = 8000 // bytes git looks at to call a file binary
 	maxDiffFiles   = 300
-	maxFilePatch   = 64 << 10
-	maxTotalPatch  = 1 << 20
+	maxFilePatch   = 256 << 10
+	maxTotalPatch  = 2 << 20
 	maxLFSPointer  = 1024
 )
+
+// maxDiffBytes bounds the paths and the patches of one diff together, so
+// that GetCommit's answer stays under gRPC's default message limit of 4 MiB,
+// with room for the commit itself. Paths are not limited, so when the listed
+// files have long paths, fewer bytes of patches are kept (ADR 0013).
+const maxDiffBytes = 3 << 20
 
 // streamTimeout bounds the git calls that stream (blobs, patches); calls
 // through gitcmd.Run have gitcmd's own timeout.
@@ -71,13 +78,21 @@ type Service struct {
 	layout            *storage.Layout
 	git               *gitcmd.Runner
 	lastCommitTimeout time.Duration
+	archives          chan struct{} // one value per open archive, at most MaxArchives
 	listTimeout       time.Duration // bounds the listings that stream: a directory, a diff's files
 }
 
 // NewService returns a Service that looks repositories up in repos and
 // reads them from layout with git.
 func NewService(repos Repositories, layout *storage.Layout, git *gitcmd.Runner) *Service {
-	return &Service{repos: repos, layout: layout, git: git, lastCommitTimeout: defaultLastCommitTimeout, listTimeout: gitcmd.DefaultTimeout}
+	return &Service{
+		repos:             repos,
+		layout:            layout,
+		git:               git,
+		lastCommitTimeout: defaultLastCommitTimeout,
+		listTimeout:       gitcmd.DefaultTimeout,
+		archives:          make(chan struct{}, MaxArchives),
+	}
 }
 
 // repository is a live repository opened for reading.
@@ -132,11 +147,15 @@ func (s *Service) resolve(ctx context.Context, r repository, ref string) (resolv
 	return resolved{}, ErrRefNotFound
 }
 
-// refCandidates returns what git should try for ref, in order: the SHA
-// itself, or the branch and then the tag of that name.
+// refCandidates returns what git should try for ref, in order: the branch
+// and then the tag of that name, after the object itself for a full SHA. A
+// full SHA that names a commit therefore always means that commit, since
+// links are built from the SHAs that answers return; a branch or tag named
+// like a SHA is found by its short name only when no such commit exists
+// (ADR 0013).
 func refCandidates(ref string) ([]string, error) {
-	if isFullSHA(ref) {
-		return []string{ref}, nil
+	if gitcmd.IsFullSHA(ref) {
+		return []string{ref, "refs/heads/" + ref, "refs/tags/" + ref}, nil
 	}
 	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
 		if name, ok := strings.CutPrefix(ref, prefix); ok {
@@ -201,11 +220,6 @@ func invalid(field, reason string) error {
 	return &repo.ValidationError{Field: field, Reason: reason}
 }
 
-// isFullSHA reports whether s is a full SHA-1 object ID in lowercase hex.
-func isFullSHA(s string) bool {
-	return len(s) == 40 && isLowerHex(s)
-}
-
 func isLowerHex(s string) bool {
 	for _, c := range s {
 		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
@@ -239,24 +253,18 @@ type Commit struct {
 }
 
 // commitFields is the number of NUL-separated fields that describe a
-// commit, in the order of logFormat and commitAtoms: SHA, parents, author
-// name, email and time, committer name, email and time, message.
+// commit, in the order of logFormat: SHA, parents, author name, email and
+// time, committer name, email and time, message.
 const commitFields = 9
 
-// logFormat prints a commit as commitFields fields for git log -z.
+// logFormat prints a commit as commitFields fields for git log -z. Every
+// commit git-svc returns is read with it (ADR 0013), so a commit with an
+// encoding header reads the same everywhere.
 const logFormat = "--pretty=tformat:%H%x00%P%x00%an%x00%ae%x00%at%x00%cn%x00%ce%x00%ct%x00%B"
-
-// commitAtoms are the for-each-ref atoms of a commit, in the same order.
-var commitAtoms = []string{
-	"objectname", "parent",
-	"authorname", "authoremail", "authordate:unix",
-	"committername", "committeremail", "committerdate:unix",
-	"contents",
-}
 
 // parseCommit builds a Commit from commitFields fields.
 func parseCommit(f []string) (Commit, error) {
-	if len(f) != commitFields || !isFullSHA(f[0]) {
+	if len(f) != commitFields || !gitcmd.IsFullSHA(f[0]) {
 		return Commit{}, fmt.Errorf("unexpected commit fields from git: %q", f)
 	}
 	author, err := parseSignature(f[2], f[3], f[4])
@@ -284,9 +292,33 @@ func parseSignature(name, email, unix string) (Signature, error) {
 	if err != nil {
 		return Signature{}, fmt.Errorf("unexpected commit time from git: %q", unix)
 	}
-	// for-each-ref keeps the angle brackets; git log's %ae drops them.
-	email = strings.TrimSuffix(strings.TrimPrefix(email, "<"), ">")
 	return Signature{Name: clean(name), Email: clean(email), Time: time.Unix(sec, 0).UTC()}, nil
+}
+
+// readCommits returns the commits with these full SHAs, by SHA, read with
+// git log like every other commit git-svc returns, so that a commit with an
+// encoding header reads the same everywhere. git log prints a commit once
+// even when it is named twice, so the answer is a map.
+func (s *Service) readCommits(ctx context.Context, dir string, shas []string) (map[string]Commit, error) {
+	unique := slices.Compact(slices.Sorted(slices.Values(shas)))
+	if len(unique) == 0 {
+		return nil, nil
+	}
+	args := append(append([]string{"--no-walk=unsorted"}, unique...), "--")
+	commits, err := s.logCommits(ctx, dir, args...)
+	if err != nil {
+		return nil, err
+	}
+	bySHA := make(map[string]Commit, len(commits))
+	for _, c := range commits {
+		bySHA[c.SHA] = c
+	}
+	for _, sha := range unique {
+		if _, ok := bySHA[sha]; !ok {
+			return nil, fmt.Errorf("git log printed no commit %s", sha)
+		}
+	}
+	return bySHA, nil
 }
 
 // logCommits runs git log with args (revisions, options, paths) and
@@ -313,15 +345,15 @@ func (s *Service) logCommits(ctx context.Context, dir string, args ...string) ([
 	return commits, nil
 }
 
-// forEachRef lists the refs under prefix with the given atoms, one record
-// of len(atoms) fields per ref.
-func (s *Service) forEachRef(ctx context.Context, dir, prefix string, atoms []string, extra ...string) ([][]string, error) {
+// forEachRef lists the refs that match patterns with the given atoms, one
+// record of len(atoms) fields per ref. A pattern matches a ref by its whole
+// name or up to a "/": "refs/tags/v1" also matches "refs/tags/v1/rc".
+func (s *Service) forEachRef(ctx context.Context, dir string, atoms []string, patterns ...string) ([][]string, error) {
 	format := ""
 	for _, a := range atoms {
 		format += "%(" + a + ")%00"
 	}
-	args := append([]string{"for-each-ref", "--format=" + format}, extra...)
-	out, err := s.git.Run(ctx, dir, append(args, prefix)...)
+	out, err := s.git.Run(ctx, dir, append([]string{"for-each-ref", "--format=" + format}, patterns...)...)
 	if err != nil {
 		return nil, fmt.Errorf("list refs: %w", err)
 	}

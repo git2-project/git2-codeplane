@@ -41,7 +41,9 @@ func (s *Service) WriteBundle(ctx context.Context, id uuid.UUID, w io.Writer) (e
 // The row must exist, because the database is restored first, and the files
 // must not: else it returns ErrNotFound or ErrFilesExist, without reading
 // bundle. A bundle that git cannot use gives a *ValidationError for "data",
-// and git's reason is logged. A restore writes no event: it is not a push.
+// and git's reason is logged. A bundle over the restore limit gives a
+// *TooLargeError, and nothing is left on disk. A restore writes no event: it
+// is not a push.
 func (s *Service) RestoreBundle(ctx context.Context, id uuid.UUID, bundle io.Reader) error {
 	r, err := s.Get(ctx, id)
 	if err != nil {
@@ -53,6 +55,10 @@ func (s *Service) RestoreBundle(ctx context.Context, id uuid.UUID, bundle io.Rea
 		return nil
 	case errors.Is(err, storage.ErrExists):
 		return fmt.Errorf("restore repository %s: %w", id, ErrFilesExist)
+	case errors.Is(err, storage.ErrTooLarge):
+		s.log.WarnContext(ctx, "bundle over the restore limit",
+			slog.String("repository_id", id.String()), slog.Int64("limit_bytes", s.store.MaxRestoreSize()))
+		return &TooLargeError{Limit: s.store.MaxRestoreSize()}
 	case errors.Is(err, storage.ErrInvalidBundle):
 		s.log.WarnContext(ctx, "bundle rejected",
 			slog.String("repository_id", id.String()), slog.String("err", err.Error()))

@@ -15,6 +15,7 @@ import (
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/config"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/maintenance"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/server"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/smarthttp"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
@@ -46,25 +47,28 @@ func TestRunHasNoMigrateCommand(t *testing.T) {
 
 // TestServeUntilDoneStopsOnCancel covers the SIGTERM path:
 // signal.NotifyContext cancels the context, and serveUntilDone must drain
-// both servers and return nil. The full startup with a database is covered
-// by the integration tests.
+// every server, the backup port's too, and return nil. The full startup
+// with a database is covered by the integration tests.
 func TestServeUntilDoneStopsOnCancel(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	grpcLis, httpLis := listen(t), listen(t)
+	grpcLis, httpLis, backupLis := listen(t), listen(t), listen(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
 		done <- serveUntilDone(ctx, log,
 			listener{name: "gRPC", srv: server.New(log, nil, nil, nil, server.Options{}), lis: grpcLis},
-			listener{name: "HTTP", srv: newHTTPServer(t, log), lis: httpLis})
+			listener{name: "HTTP", srv: newHTTPServer(t, log), lis: httpLis},
+			listener{name: "backup gRPC", srv: server.NewBackup(log, nil, server.Options{}), lis: backupLis})
 	}()
 
-	conn, err := grpc.NewClient(grpcLis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
+	for _, lis := range []net.Listener{grpcLis, backupLis} {
+		conn, err := grpc.NewClient(lis.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		waitServing(t, healthpb.NewHealthClient(conn))
 	}
-	defer conn.Close()
-	waitServing(t, healthpb.NewHealthClient(conn))
 	waitHealthz(t, "http://"+httpLis.Addr().String()+"/healthz")
 
 	cancel()
@@ -159,4 +163,29 @@ func waitServing(t *testing.T, client healthpb.HealthClient) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("server did not become SERVING")
+}
+
+// The stop function of the maintenance job returns promptly, before the
+// first pass and without one.
+func TestStartMaintenanceStops(t *testing.T) {
+	layout := storage.NewLayout(t.TempDir())
+	if err := layout.EnsureDirs(); err != nil {
+		t.Fatal(err)
+	}
+	git, err := gitcmd.New(layout.HomeDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.DiscardHandler)
+	stop := startMaintenance(t.Context(), log, maintenance.New(layout, git, log))
+	done := make(chan struct{})
+	go func() {
+		stop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the maintenance job did not stop")
+	}
 }

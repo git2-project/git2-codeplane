@@ -43,7 +43,7 @@ git-svc/internal/
   db                    PostgreSQL pool (pooler-aware), schema check
   outbox                writes events into git_svc.outbox inside a transaction
   relay                 delivers pending outbox rows to EventSink subscribers (ADR 0014)
-  repo                  domain: validation, create/get/find/list/delete, push events, bundles for backups, SQL for repositories
+  repo                  domain: validation, create/get/find/list/update/delete, push events, bundles for backups, SQL for repositories
   server                gRPC handlers, interceptors, error to status mapping
   smarthttp             Git's smart HTTP (clone, fetch, push), /healthz and /readyz (ADR 0012)
   testdb                test helper: the TEST_POSTGRES_DSN database with migrations/ applied

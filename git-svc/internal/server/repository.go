@@ -87,6 +87,23 @@ func (s *repositoryServer) ListRepositories(ctx context.Context, req *gitv1.List
 	return resp, nil
 }
 
+func (s *repositoryServer) UpdateRepository(ctx context.Context, req *gitv1.UpdateRepositoryRequest) (*gitv1.UpdateRepositoryResponse, error) {
+	id, err := repo.ParseID("id", req.GetId())
+	if err != nil {
+		return nil, toStatus(ctx, s.log, err)
+	}
+	r, err := s.repos.Update(ctx, repo.UpdateParams{
+		ID: id,
+		// Fields, not getters: the getters turn "not set" into "".
+		DefaultBranch: req.DefaultBranch,
+		Description:   req.Description,
+	})
+	if err != nil {
+		return nil, toStatus(ctx, s.log, err)
+	}
+	return &gitv1.UpdateRepositoryResponse{Repository: toProto(r)}, nil
+}
+
 func (s *repositoryServer) DeleteRepository(ctx context.Context, req *gitv1.DeleteRepositoryRequest) (*gitv1.DeleteRepositoryResponse, error) {
 	id, err := repo.ParseID("id", req.GetId())
 	if err != nil {

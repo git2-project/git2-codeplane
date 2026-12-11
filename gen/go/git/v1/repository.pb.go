@@ -29,7 +29,7 @@
 // (git2-codeplane ADR 0012).
 //
 // Services:
-//   - RepositoryService (this file): create, find, list and delete
+//   - RepositoryService (this file): create, find, list, update and delete
 //     repositories.
 //   - RefService (ref.proto): list branches and tags.
 //   - CommitService (commit.proto): directories, files and commits, for the
@@ -617,6 +617,118 @@ func (x *ListRepositoriesResponse) GetNextPageToken() string {
 	return ""
 }
 
+// UpdateRepositoryRequest is the input of UpdateRepository.
+type UpdateRepositoryRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the repository. Required.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// New branch for HEAD, without the "refs/heads/" prefix. Unset leaves it
+	// as it is. Same rules as CreateRepositoryRequest.default_branch.
+	DefaultBranch *string `protobuf:"bytes,2,opt,name=default_branch,json=defaultBranch,proto3,oneof" json:"default_branch,omitempty"`
+	// New description. Unset leaves it as it is; "" clears it. Same rules as
+	// CreateRepositoryRequest.description.
+	Description   *string `protobuf:"bytes,3,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateRepositoryRequest) Reset() {
+	*x = UpdateRepositoryRequest{}
+	mi := &file_git_v1_repository_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateRepositoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateRepositoryRequest) ProtoMessage() {}
+
+func (x *UpdateRepositoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_repository_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateRepositoryRequest.ProtoReflect.Descriptor instead.
+func (*UpdateRepositoryRequest) Descriptor() ([]byte, []int) {
+	return file_git_v1_repository_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *UpdateRepositoryRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *UpdateRepositoryRequest) GetDefaultBranch() string {
+	if x != nil && x.DefaultBranch != nil {
+		return *x.DefaultBranch
+	}
+	return ""
+}
+
+func (x *UpdateRepositoryRequest) GetDescription() string {
+	if x != nil && x.Description != nil {
+		return *x.Description
+	}
+	return ""
+}
+
+// UpdateRepositoryResponse is the output of UpdateRepository.
+type UpdateRepositoryResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The repository after the update.
+	Repository    *Repository `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateRepositoryResponse) Reset() {
+	*x = UpdateRepositoryResponse{}
+	mi := &file_git_v1_repository_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateRepositoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateRepositoryResponse) ProtoMessage() {}
+
+func (x *UpdateRepositoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_repository_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateRepositoryResponse.ProtoReflect.Descriptor instead.
+func (*UpdateRepositoryResponse) Descriptor() ([]byte, []int) {
+	return file_git_v1_repository_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *UpdateRepositoryResponse) GetRepository() *Repository {
+	if x != nil {
+		return x.Repository
+	}
+	return nil
+}
+
 // DeleteRepositoryRequest is the input of DeleteRepository.
 type DeleteRepositoryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -628,7 +740,7 @@ type DeleteRepositoryRequest struct {
 
 func (x *DeleteRepositoryRequest) Reset() {
 	*x = DeleteRepositoryRequest{}
-	mi := &file_git_v1_repository_proto_msgTypes[9]
+	mi := &file_git_v1_repository_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -640,7 +752,7 @@ func (x *DeleteRepositoryRequest) String() string {
 func (*DeleteRepositoryRequest) ProtoMessage() {}
 
 func (x *DeleteRepositoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_git_v1_repository_proto_msgTypes[9]
+	mi := &file_git_v1_repository_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -653,7 +765,7 @@ func (x *DeleteRepositoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRepositoryRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRepositoryRequest) Descriptor() ([]byte, []int) {
-	return file_git_v1_repository_proto_rawDescGZIP(), []int{9}
+	return file_git_v1_repository_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteRepositoryRequest) GetId() string {
@@ -673,7 +785,7 @@ type DeleteRepositoryResponse struct {
 
 func (x *DeleteRepositoryResponse) Reset() {
 	*x = DeleteRepositoryResponse{}
-	mi := &file_git_v1_repository_proto_msgTypes[10]
+	mi := &file_git_v1_repository_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -685,7 +797,7 @@ func (x *DeleteRepositoryResponse) String() string {
 func (*DeleteRepositoryResponse) ProtoMessage() {}
 
 func (x *DeleteRepositoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_git_v1_repository_proto_msgTypes[10]
+	mi := &file_git_v1_repository_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -698,7 +810,7 @@ func (x *DeleteRepositoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRepositoryResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRepositoryResponse) Descriptor() ([]byte, []int) {
-	return file_git_v1_repository_proto_rawDescGZIP(), []int{10}
+	return file_git_v1_repository_proto_rawDescGZIP(), []int{12}
 }
 
 var File_git_v1_repository_proto protoreflect.FileDescriptor
@@ -748,15 +860,26 @@ const file_git_v1_repository_proto_rawDesc = "" +
 	"page_token\x18\x03 \x01(\tR\tpageToken\"z\n" +
 	"\x18ListRepositoriesResponse\x126\n" +
 	"\frepositories\x18\x01 \x03(\v2\x12.git.v1.RepositoryR\frepositories\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\")\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x9f\x01\n" +
+	"\x17UpdateRepositoryRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
+	"\x0edefault_branch\x18\x02 \x01(\tH\x00R\rdefaultBranch\x88\x01\x01\x12%\n" +
+	"\vdescription\x18\x03 \x01(\tH\x01R\vdescription\x88\x01\x01B\x11\n" +
+	"\x0f_default_branchB\x0e\n" +
+	"\f_description\"N\n" +
+	"\x18UpdateRepositoryResponse\x122\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\v2\x12.git.v1.RepositoryR\n" +
+	"repository\")\n" +
 	"\x17DeleteRepositoryRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1a\n" +
-	"\x18DeleteRepositoryResponse2\xb7\x03\n" +
+	"\x18DeleteRepositoryResponse2\x8e\x04\n" +
 	"\x11RepositoryService\x12U\n" +
 	"\x10CreateRepository\x12\x1f.git.v1.CreateRepositoryRequest\x1a .git.v1.CreateRepositoryResponse\x12L\n" +
 	"\rGetRepository\x12\x1c.git.v1.GetRepositoryRequest\x1a\x1d.git.v1.GetRepositoryResponse\x12O\n" +
 	"\x0eFindRepository\x12\x1d.git.v1.FindRepositoryRequest\x1a\x1e.git.v1.FindRepositoryResponse\x12U\n" +
 	"\x10ListRepositories\x12\x1f.git.v1.ListRepositoriesRequest\x1a .git.v1.ListRepositoriesResponse\x12U\n" +
+	"\x10UpdateRepository\x12\x1f.git.v1.UpdateRepositoryRequest\x1a .git.v1.UpdateRepositoryResponse\x12U\n" +
 	"\x10DeleteRepository\x12\x1f.git.v1.DeleteRepositoryRequest\x1a .git.v1.DeleteRepositoryResponseB\x92\x01\n" +
 	"\n" +
 	"com.git.v1B\x0fRepositoryProtoP\x01Z:github.com/git2-project/git2-codeplane/gen/go/git/v1;gitv1\xa2\x02\x03GXX\xaa\x02\x06Git.V1\xca\x02\x06Git\\V1\xe2\x02\x12Git\\V1\\GPBMetadata\xea\x02\aGit::V1b\x06proto3"
@@ -773,7 +896,7 @@ func file_git_v1_repository_proto_rawDescGZIP() []byte {
 	return file_git_v1_repository_proto_rawDescData
 }
 
-var file_git_v1_repository_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_git_v1_repository_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_git_v1_repository_proto_goTypes = []any{
 	(*Repository)(nil),               // 0: git.v1.Repository
 	(*CreateRepositoryRequest)(nil),  // 1: git.v1.CreateRepositoryRequest
@@ -784,32 +907,37 @@ var file_git_v1_repository_proto_goTypes = []any{
 	(*FindRepositoryResponse)(nil),   // 6: git.v1.FindRepositoryResponse
 	(*ListRepositoriesRequest)(nil),  // 7: git.v1.ListRepositoriesRequest
 	(*ListRepositoriesResponse)(nil), // 8: git.v1.ListRepositoriesResponse
-	(*DeleteRepositoryRequest)(nil),  // 9: git.v1.DeleteRepositoryRequest
-	(*DeleteRepositoryResponse)(nil), // 10: git.v1.DeleteRepositoryResponse
-	(*timestamppb.Timestamp)(nil),    // 11: google.protobuf.Timestamp
+	(*UpdateRepositoryRequest)(nil),  // 9: git.v1.UpdateRepositoryRequest
+	(*UpdateRepositoryResponse)(nil), // 10: git.v1.UpdateRepositoryResponse
+	(*DeleteRepositoryRequest)(nil),  // 11: git.v1.DeleteRepositoryRequest
+	(*DeleteRepositoryResponse)(nil), // 12: git.v1.DeleteRepositoryResponse
+	(*timestamppb.Timestamp)(nil),    // 13: google.protobuf.Timestamp
 }
 var file_git_v1_repository_proto_depIdxs = []int32{
-	11, // 0: git.v1.Repository.created_at:type_name -> google.protobuf.Timestamp
-	11, // 1: git.v1.Repository.updated_at:type_name -> google.protobuf.Timestamp
+	13, // 0: git.v1.Repository.created_at:type_name -> google.protobuf.Timestamp
+	13, // 1: git.v1.Repository.updated_at:type_name -> google.protobuf.Timestamp
 	0,  // 2: git.v1.CreateRepositoryResponse.repository:type_name -> git.v1.Repository
 	0,  // 3: git.v1.GetRepositoryResponse.repository:type_name -> git.v1.Repository
 	0,  // 4: git.v1.FindRepositoryResponse.repository:type_name -> git.v1.Repository
 	0,  // 5: git.v1.ListRepositoriesResponse.repositories:type_name -> git.v1.Repository
-	1,  // 6: git.v1.RepositoryService.CreateRepository:input_type -> git.v1.CreateRepositoryRequest
-	3,  // 7: git.v1.RepositoryService.GetRepository:input_type -> git.v1.GetRepositoryRequest
-	5,  // 8: git.v1.RepositoryService.FindRepository:input_type -> git.v1.FindRepositoryRequest
-	7,  // 9: git.v1.RepositoryService.ListRepositories:input_type -> git.v1.ListRepositoriesRequest
-	9,  // 10: git.v1.RepositoryService.DeleteRepository:input_type -> git.v1.DeleteRepositoryRequest
-	2,  // 11: git.v1.RepositoryService.CreateRepository:output_type -> git.v1.CreateRepositoryResponse
-	4,  // 12: git.v1.RepositoryService.GetRepository:output_type -> git.v1.GetRepositoryResponse
-	6,  // 13: git.v1.RepositoryService.FindRepository:output_type -> git.v1.FindRepositoryResponse
-	8,  // 14: git.v1.RepositoryService.ListRepositories:output_type -> git.v1.ListRepositoriesResponse
-	10, // 15: git.v1.RepositoryService.DeleteRepository:output_type -> git.v1.DeleteRepositoryResponse
-	11, // [11:16] is the sub-list for method output_type
-	6,  // [6:11] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	0,  // 6: git.v1.UpdateRepositoryResponse.repository:type_name -> git.v1.Repository
+	1,  // 7: git.v1.RepositoryService.CreateRepository:input_type -> git.v1.CreateRepositoryRequest
+	3,  // 8: git.v1.RepositoryService.GetRepository:input_type -> git.v1.GetRepositoryRequest
+	5,  // 9: git.v1.RepositoryService.FindRepository:input_type -> git.v1.FindRepositoryRequest
+	7,  // 10: git.v1.RepositoryService.ListRepositories:input_type -> git.v1.ListRepositoriesRequest
+	9,  // 11: git.v1.RepositoryService.UpdateRepository:input_type -> git.v1.UpdateRepositoryRequest
+	11, // 12: git.v1.RepositoryService.DeleteRepository:input_type -> git.v1.DeleteRepositoryRequest
+	2,  // 13: git.v1.RepositoryService.CreateRepository:output_type -> git.v1.CreateRepositoryResponse
+	4,  // 14: git.v1.RepositoryService.GetRepository:output_type -> git.v1.GetRepositoryResponse
+	6,  // 15: git.v1.RepositoryService.FindRepository:output_type -> git.v1.FindRepositoryResponse
+	8,  // 16: git.v1.RepositoryService.ListRepositories:output_type -> git.v1.ListRepositoriesResponse
+	10, // 17: git.v1.RepositoryService.UpdateRepository:output_type -> git.v1.UpdateRepositoryResponse
+	12, // 18: git.v1.RepositoryService.DeleteRepository:output_type -> git.v1.DeleteRepositoryResponse
+	13, // [13:19] is the sub-list for method output_type
+	7,  // [7:13] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_git_v1_repository_proto_init() }
@@ -818,13 +946,14 @@ func file_git_v1_repository_proto_init() {
 		return
 	}
 	file_git_v1_repository_proto_msgTypes[1].OneofWrappers = []any{}
+	file_git_v1_repository_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_git_v1_repository_proto_rawDesc), len(file_git_v1_repository_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

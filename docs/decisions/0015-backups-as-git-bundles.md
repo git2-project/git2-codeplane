@@ -1,6 +1,6 @@
 # 0015. Backups: repositories as Git bundles (BundleService)
 
-- Status: Accepted; Ceyda (Deploy) approved the contract on 2026-11-17, with the two open items at the end
+- Status: Accepted; Ceyda (Deploy) approved the contract on 2026-11-17, with the two open items at the end. The LFS RPCs (#46) follow her review of 2026-12-11 and wait for her approval
 - Date: 2026-11-09
 
 ## Context
@@ -85,6 +85,22 @@ One rule covers both directions: zero bytes means an empty repository.
   - bundles of deleted repositories in `trash/`;
   - incremental bundles;
   - a checksum in the stream, since the snapshot's manifest keeps a sha256 per file.
+
+## Git LFS objects (#46, 2026-12-11)
+
+A bundle holds Git objects only: an LFS file is a pointer there, and its content lives in the repository's LFS store (ADR 0019). FR-70 wants LFS in snapshots, and NFR-23 wants a restore to reproduce the snapshot, so BundleService gained three RPCs. The contract follows Deploy's review in #46.
+
+- **`ListLFSObjects(repository_id)`** pages through a repository's objects, sorted by OID, with `ListAllRepositories`' rules (100 by default, at most 1000, negative refused). Each item has `oid` and `size_bytes`. Only complete objects are listed, never uploads in progress. A repository without objects gives an empty page. A token carries the repository's ID and is refused for another repository.
+- **`GetLFSObject(repository_id, oid)`** streams one object in pieces of up to 64 KiB.
+  - `NOT_FOUND`: the repository is gone. backup-svc leaves its objects out, as for its bundle.
+  - **`DATA_LOSS`**: the repository is live but lacks the object. The store lost something it listed, so the backup fails instead of skipping it. It is the first `DATA_LOSS` git-svc answers.
+- **`PutLFSObject`** is a client stream: `repository_id`, `oid` and `size_bytes` in the first message, data in order.
+  - git-svc refuses a size over `GIT2_GITSVC_MAX_LFS_OBJECT_SIZE` before it reads data (`RESOURCE_EXHAUSTED`, naming the variable). It checks SHA-256 and size at the end, as for uploads over HTTP (ADR 0019), and keeps nothing on any error.
+  - The repository must be live and have its files (`FAILED_PRECONDITION` otherwise). It is not "a repository that RestoreBundle restored": git-svc cannot tell afterwards who made the files, and the port is backup-only anyway.
+  - `ALREADY_EXISTS` when the object is there, nothing changed. A retried restore can send everything again, also after `RestoreBundle` answered `ALREADY_EXISTS`.
+  - No event and no hooks, as for `RestoreBundle`.
+- **Order.** A backup reads a repository's objects after its bundle. `git-lfs` uploads objects in its pre-push hook, before the push that adds their pointers, so every pointer in the bundle has its object by then. Objects uploaded in between are extra and harmless. In the archive, each repository's bundle comes first, then its objects sorted by OID (`repositories/<id>/lfs/<oid>`), so a restore can stream it: `RestoreBundle`, then `PutLFSObject` for each object (git2-deploy #40).
+- **Disk.** backup-svc spools one entry at a time, so it needs room for `max(GIT2_GITSVC_MAX_RESTORE_SIZE, GIT2_GITSVC_MAX_LFS_OBJECT_SIZE)`. A `PutLFSObject` writes the object once in `tmp/` and renames it, so it needs the object's size free, not twice.
 
 ## Open
 

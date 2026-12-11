@@ -18,12 +18,12 @@
 
 - **Smart HTTP**: `git clone` / `git push` over HTTPS.
 - **SSH**: the same operations over SSH keys.
-- **Git LFS**: large file storage, with objects kept in the instance bucket.
+- **Git LFS**: large file storage over the LFS batch API, with objects kept next to their repository.
 - **Push events**: every push that changes refs records `git.v1.RepositoryPushed`, and a relay delivers it to the services that subscribed, such as ci-svc, which starts the pipelines.
 - **Source for CI jobs**: a commit's files as a tar archive, which ci-svc hands to its runners.
 - **Branch protection**: a pre-receive hook that refuses pushes to protected branches.
 - **Diff and merge**: the engine behind merge requests in Dash.
-- **Backups**: every repository as a Git bundle for backup-svc, and back in on restore.
+- **Backups**: every repository as a Git bundle plus its LFS objects for backup-svc, and back in on restore.
 
 Built on the `git` CLI. Other services never touch repository files directly; they go through the `git/v1` gRPC API.
 

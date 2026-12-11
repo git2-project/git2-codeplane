@@ -39,13 +39,13 @@ git-svc/internal/
   gitcmd                the only place that executes git
   maintenance           repacks repositories outside requests: git gc --auto in each, every hour (ADR 0012)
   merge                 checks and does merges for merge requests, and deletes branches: merge-tree, commit-tree, update-ref; records each as a push (ADR 0017)
-  storage               on-disk layout; create, trash and remove bare repositories; bundle and restore them
+  storage               on-disk layout; create, trash and remove bare repositories; bundle and restore them; Git LFS objects inside each repository (ADR 0019)
   db                    PostgreSQL pool (pooler-aware), schema check
   outbox                writes events into git_svc.outbox inside a transaction
   relay                 delivers pending outbox rows to EventSink subscribers (ADR 0014)
-  repo                  domain: validation, create/get/find/list/delete, push events, bundles for backups, SQL for repositories
+  repo                  domain: validation, create/get/find/list/delete, push events, bundles and LFS objects for backups, SQL for repositories
   server                gRPC handlers, interceptors, error to status mapping
-  smarthttp             Git's smart HTTP (clone, fetch, push), /healthz and /readyz (ADR 0012)
+  smarthttp             Git's smart HTTP (clone, fetch, push), the Git LFS batch API with downloads and uploads (ADR 0019), /healthz and /readyz (ADR 0012)
   testdb                test helper: the TEST_POSTGRES_DSN database with migrations/ applied
 proto/git/v1/           the gRPC contract (source of truth)
 proto/events/v1/        EventSink: how events reach their consumers (source of truth)
@@ -56,7 +56,7 @@ docs/version_notes/     one note per change other lanes must know about; overvie
 env.example             template for .env
 ```
 
-A request flows `server → repo → (storage, db, outbox)`. `repo` knows nothing about gRPC; `server` knows no business rules. BundleService (backups, ADR 0015) takes the same path: `repo` checks the row, `storage` runs `git bundle` and the restore. Reads of repository content (RefService, CommitService, DiffService) flow `server → browse`, which asks `repo` only whether the repository is live. Merges and branch deletions (OperationService) flow `server → merge`, which asks `repo` whether the repository is live and records each one with `repo`, as a push. Git clients take the other door: `smarthttp` runs `git upload-pack` / `git receive-pack` itself and calls `repo` only to look the repository up and to record a push.
+A request flows `server → repo → (storage, db, outbox)`. `repo` knows nothing about gRPC; `server` knows no business rules. BundleService (backups, ADR 0015) takes the same path: `repo` checks the row, `storage` runs `git bundle` and the restore. Reads of repository content (RefService, CommitService, DiffService) flow `server → browse`, which asks `repo` only whether the repository is live. Merges and branch deletions (OperationService) flow `server → merge`, which asks `repo` whether the repository is live and records each one with `repo`, as a push. Git clients take the other door: `smarthttp` runs `git upload-pack` / `git receive-pack` itself and calls `repo` only to look the repository up and to record a push. Its Git LFS routes read and write objects through `storage` directly, after the same lookup.
 
 ## Development
 
@@ -103,13 +103,14 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `POSTGRES_DSN` | required | PostgreSQL connection string, same name as in git2 (never log it) |
 | `POSTGRES_MAX_CONNS` | `10` | connection pool size, 1 to 1000 |
 | `TEST_POSTGRES_DSN` | unset | throwaway DB for Postgres tests; they skip when it is unset. Never the shared DB |
-| `GIT2_STORAGE_ROOT` | required | absolute path; holds `repositories/`, `tmp/`, `trash/`, `home/`, `hooks/`. Must allow executing files (the push hook); git-svc checks this at startup |
+| `GIT2_STORAGE_ROOT` | required | absolute path; holds `repositories/` (with each repository's LFS objects under `<id>.git/lfs/`), `tmp/`, `trash/`, `home/`, `hooks/`. Must allow executing files (the push hook); git-svc checks this at startup |
 | `GIT2_GITSVC_GRPC_ADDR` | `:9090` | gRPC listen address: every service except BundleService |
 | `GIT2_GITSVC_BACKUP_ADDR` | unset (off) | gRPC listen address of BundleService and health only, for backup-svc and `git2ctl restore` (ADR 0015). Unset or empty: BundleService is off. `env.example` sets `:9091` for development |
 | `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz` |
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GIT2_GITSVC_MAX_RESTORE_SIZE` | `10737418240` (10 GiB) | largest bundle `RestoreBundle` takes, in bytes; more is `RESOURCE_EXHAUSTED`. A restore needs about twice this free under `GIT2_STORAGE_ROOT`, per restore running at once (ADR 0015) |
+| `GIT2_GITSVC_MAX_LFS_OBJECT_SIZE` | `5368709120` (5 GiB) | largest Git LFS object git-svc takes, in bytes: an upload over HTTP (413 above it) or a `PutLFSObject` (`RESOURCE_EXHAUSTED`) (ADR 0019) |
 | `GIT2_GITSVC_OUTBOX_RETENTION` | `7d` | how long a delivered event stays in `git_svc.outbox`: days (`7d`) or a Go duration (`36h`), from `1h` to `3650d`. Pending events are never deleted (ADR 0014) |
 | `GIT2_GITSVC_EVENT_SINKS` | empty | event subscribers, `host:port=type\|type`, comma-separated (e.g. `ci-svc:9090=git.v1.RepositoryPushed`). Empty: the relay is off and events wait in the outbox (ADR 0014) |
 
@@ -128,7 +129,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
 - **Errors.**
   - Wrap with context: `fmt.Errorf("create repository: %w", err)`.
   - Domain errors are sentinels, checked with `errors.Is` and `errors.As`.
-  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE`), `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
+  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE` or an LFS object over `GIT2_GITSVC_MAX_LFS_OBJECT_SIZE`), `DATA_LOSS` (`GetLFSObject`: a live repository lacks the object), `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
   - A database fault is `INTERNAL` or `UNAVAILABLE`, never `UNAUTHENTICATED`.
 - **SQL.**
   - Schema-qualify every table (`git_svc.repositories`); never rely on `search_path`.

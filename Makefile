@@ -9,7 +9,7 @@
 GO     ?= go
 GOTOOL := $(GO) tool -modfile=tools.mod
 
-.PHONY: run tests build lint proto proto-check
+.PHONY: run tests cover build lint proto proto-check
 
 ## run: run git-svc on GIT2_GITSVC_GRPC_ADDR (default :9090). Ctrl-C stops it.
 run:
@@ -18,6 +18,12 @@ run:
 ## tests: every test; the Postgres ones run only when TEST_POSTGRES_DSN is set
 tests:
 	$(GO) test -count=1 ./...
+
+## cover: every test with coverage of git-svc's packages (gen/ excluded); prints
+## each package and the total, and fails under 60% (NFR-29). CI runs the same.
+cover:
+	$(GO) test -count=1 -covermode=atomic -coverpkg=./git-svc/... -coverprofile=coverage.out ./...
+	$(GO) run ./tools/coverage -min 60 coverage.out
 
 ## build: compile git-svc into bin/
 build:

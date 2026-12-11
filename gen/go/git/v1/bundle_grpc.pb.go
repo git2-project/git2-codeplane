@@ -30,6 +30,9 @@ const (
 	BundleService_ListAllRepositories_FullMethodName = "/git.v1.BundleService/ListAllRepositories"
 	BundleService_CreateBundle_FullMethodName        = "/git.v1.BundleService/CreateBundle"
 	BundleService_RestoreBundle_FullMethodName       = "/git.v1.BundleService/RestoreBundle"
+	BundleService_ListLFSObjects_FullMethodName      = "/git.v1.BundleService/ListLFSObjects"
+	BundleService_GetLFSObject_FullMethodName        = "/git.v1.BundleService/GetLFSObject"
+	BundleService_PutLFSObject_FullMethodName        = "/git.v1.BundleService/PutLFSObject"
 )
 
 // BundleServiceClient is the client API for BundleService service.
@@ -47,9 +50,19 @@ const (
 // Unless that variable is set, git-svc does not serve BundleService at all.
 //
 // A backup runs pg_dump first, which saves the repository rows with the
-// rest of the database, then ListAllRepositories, then CreateBundle for
-// each repository listed. A restore loads the database first, so that every
-// row exists again, then calls RestoreBundle for each bundle.
+// rest of the database, then ListAllRepositories, then for each repository
+// listed CreateBundle, then ListLFSObjects and GetLFSObject for each object.
+// A restore loads the database first, so that every row exists again, then
+// for each repository calls RestoreBundle, then PutLFSObject for each of its
+// LFS objects.
+//
+// Git LFS objects are not in a bundle: a bundle holds Git objects only, and
+// an LFS file is a small pointer there. Reading the objects after
+// CreateBundle gives every pointer of the bundle its object, because git-lfs
+// uploads objects before the push that adds their pointers. Objects uploaded
+// in between are extra and harmless. In the archive, a repository's bundle
+// comes first, then its LFS objects sorted by OID, so a restore can stream
+// it (git2-deploy, docs/api/snapshot-format.md).
 type BundleServiceClient interface {
 	// ListAllRepositories returns one page of the live repositories of every
 	// owner, sorted by ID.
@@ -104,6 +117,62 @@ type BundleServiceClient interface {
 	//     names the limit. git-svc stops reading at the limit and keeps
 	//     nothing. Raise the limit and send the bundle again.
 	RestoreBundle(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[RestoreBundleRequest, RestoreBundleResponse], error)
+	// ListLFSObjects returns one page of a repository's Git LFS objects,
+	// sorted by OID. Paging follows ListAllRepositories. Only complete objects
+	// are listed, never uploads in progress. A repository without LFS objects
+	// gives an empty page, not an error.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: repository_id is not a UUID, page_size is
+	//     negative, or page_token is invalid or was issued for another
+	//     repository.
+	//   - NOT_FOUND: no live repository has this ID.
+	//   - FAILED_PRECONDITION: the repository has no files (RestoreBundle has
+	//     not run for it).
+	ListLFSObjects(ctx context.Context, in *ListLFSObjectsRequest, opts ...grpc.CallOption) (*ListLFSObjectsResponse, error)
+	// GetLFSObject streams one Git LFS object of a repository, in pieces of
+	// at most 64 KiB. An empty object is a stream without messages.
+	//
+	// Only a stream that ends with OK holds the whole object. Check its
+	// SHA-256 against the OID and its size against the listing.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: repository_id is not a UUID, or oid is not 64
+	//     lowercase hex characters.
+	//   - NOT_FOUND: no live repository has this ID, for example because it
+	//     was deleted after the listing. Leave its objects out of the backup,
+	//     as for its bundle.
+	//   - DATA_LOSS: the repository is live but does not have this object.
+	//     git-svc lost an object it listed, or the OID was never listed. Fail
+	//     the backup instead of skipping the object.
+	//   - FAILED_PRECONDITION: the repository has no files.
+	GetLFSObject(ctx context.Context, in *GetLFSObjectRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetLFSObjectResponse], error)
+	// PutLFSObject stores one Git LFS object in a repository, for a restore.
+	//
+	// The repository must be live and have its files: call RestoreBundle
+	// first. The first message names the repository, the object and its
+	// size; it and the following messages carry the object's bytes in order.
+	//
+	// git-svc checks the size against its LFS limit before it reads any data,
+	// and the SHA-256 and size of the data at the end. The object is written
+	// aside and moved into place only when both match, so nothing is kept on
+	// any error. No event is written and no hook runs, as for RestoreBundle.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: repository_id or oid is missing or malformed,
+	//     size_bytes is negative, a field other than data is set in a later
+	//     message, or the data does not have size_bytes bytes or a SHA-256
+	//     equal to oid.
+	//   - NOT_FOUND: no live repository has this ID.
+	//   - FAILED_PRECONDITION: the repository has no files yet: RestoreBundle
+	//     has not run for it.
+	//   - ALREADY_EXISTS: the repository already has this object. Nothing was
+	//     changed; a restore counts it as done, so a retried restore can send
+	//     everything again.
+	//   - RESOURCE_EXHAUSTED: size_bytes is larger than git-svc's LFS limit
+	//     (GIT2_GITSVC_MAX_LFS_OBJECT_SIZE, 5 GiB by default); the message
+	//     names the limit. Raise the limit and send the object again.
+	PutLFSObject(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PutLFSObjectRequest, PutLFSObjectResponse], error)
 }
 
 type bundleServiceClient struct {
@@ -156,6 +225,48 @@ func (c *bundleServiceClient) RestoreBundle(ctx context.Context, opts ...grpc.Ca
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type BundleService_RestoreBundleClient = grpc.ClientStreamingClient[RestoreBundleRequest, RestoreBundleResponse]
 
+func (c *bundleServiceClient) ListLFSObjects(ctx context.Context, in *ListLFSObjectsRequest, opts ...grpc.CallOption) (*ListLFSObjectsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListLFSObjectsResponse)
+	err := c.cc.Invoke(ctx, BundleService_ListLFSObjects_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *bundleServiceClient) GetLFSObject(ctx context.Context, in *GetLFSObjectRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[GetLFSObjectResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BundleService_ServiceDesc.Streams[2], BundleService_GetLFSObject_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GetLFSObjectRequest, GetLFSObjectResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BundleService_GetLFSObjectClient = grpc.ServerStreamingClient[GetLFSObjectResponse]
+
+func (c *bundleServiceClient) PutLFSObject(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PutLFSObjectRequest, PutLFSObjectResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BundleService_ServiceDesc.Streams[3], BundleService_PutLFSObject_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PutLFSObjectRequest, PutLFSObjectResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BundleService_PutLFSObjectClient = grpc.ClientStreamingClient[PutLFSObjectRequest, PutLFSObjectResponse]
+
 // BundleServiceServer is the server API for BundleService service.
 // All implementations must embed UnimplementedBundleServiceServer
 // for forward compatibility.
@@ -171,9 +282,19 @@ type BundleService_RestoreBundleClient = grpc.ClientStreamingClient[RestoreBundl
 // Unless that variable is set, git-svc does not serve BundleService at all.
 //
 // A backup runs pg_dump first, which saves the repository rows with the
-// rest of the database, then ListAllRepositories, then CreateBundle for
-// each repository listed. A restore loads the database first, so that every
-// row exists again, then calls RestoreBundle for each bundle.
+// rest of the database, then ListAllRepositories, then for each repository
+// listed CreateBundle, then ListLFSObjects and GetLFSObject for each object.
+// A restore loads the database first, so that every row exists again, then
+// for each repository calls RestoreBundle, then PutLFSObject for each of its
+// LFS objects.
+//
+// Git LFS objects are not in a bundle: a bundle holds Git objects only, and
+// an LFS file is a small pointer there. Reading the objects after
+// CreateBundle gives every pointer of the bundle its object, because git-lfs
+// uploads objects before the push that adds their pointers. Objects uploaded
+// in between are extra and harmless. In the archive, a repository's bundle
+// comes first, then its LFS objects sorted by OID, so a restore can stream
+// it (git2-deploy, docs/api/snapshot-format.md).
 type BundleServiceServer interface {
 	// ListAllRepositories returns one page of the live repositories of every
 	// owner, sorted by ID.
@@ -228,6 +349,62 @@ type BundleServiceServer interface {
 	//     names the limit. git-svc stops reading at the limit and keeps
 	//     nothing. Raise the limit and send the bundle again.
 	RestoreBundle(grpc.ClientStreamingServer[RestoreBundleRequest, RestoreBundleResponse]) error
+	// ListLFSObjects returns one page of a repository's Git LFS objects,
+	// sorted by OID. Paging follows ListAllRepositories. Only complete objects
+	// are listed, never uploads in progress. A repository without LFS objects
+	// gives an empty page, not an error.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: repository_id is not a UUID, page_size is
+	//     negative, or page_token is invalid or was issued for another
+	//     repository.
+	//   - NOT_FOUND: no live repository has this ID.
+	//   - FAILED_PRECONDITION: the repository has no files (RestoreBundle has
+	//     not run for it).
+	ListLFSObjects(context.Context, *ListLFSObjectsRequest) (*ListLFSObjectsResponse, error)
+	// GetLFSObject streams one Git LFS object of a repository, in pieces of
+	// at most 64 KiB. An empty object is a stream without messages.
+	//
+	// Only a stream that ends with OK holds the whole object. Check its
+	// SHA-256 against the OID and its size against the listing.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: repository_id is not a UUID, or oid is not 64
+	//     lowercase hex characters.
+	//   - NOT_FOUND: no live repository has this ID, for example because it
+	//     was deleted after the listing. Leave its objects out of the backup,
+	//     as for its bundle.
+	//   - DATA_LOSS: the repository is live but does not have this object.
+	//     git-svc lost an object it listed, or the OID was never listed. Fail
+	//     the backup instead of skipping the object.
+	//   - FAILED_PRECONDITION: the repository has no files.
+	GetLFSObject(*GetLFSObjectRequest, grpc.ServerStreamingServer[GetLFSObjectResponse]) error
+	// PutLFSObject stores one Git LFS object in a repository, for a restore.
+	//
+	// The repository must be live and have its files: call RestoreBundle
+	// first. The first message names the repository, the object and its
+	// size; it and the following messages carry the object's bytes in order.
+	//
+	// git-svc checks the size against its LFS limit before it reads any data,
+	// and the SHA-256 and size of the data at the end. The object is written
+	// aside and moved into place only when both match, so nothing is kept on
+	// any error. No event is written and no hook runs, as for RestoreBundle.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: repository_id or oid is missing or malformed,
+	//     size_bytes is negative, a field other than data is set in a later
+	//     message, or the data does not have size_bytes bytes or a SHA-256
+	//     equal to oid.
+	//   - NOT_FOUND: no live repository has this ID.
+	//   - FAILED_PRECONDITION: the repository has no files yet: RestoreBundle
+	//     has not run for it.
+	//   - ALREADY_EXISTS: the repository already has this object. Nothing was
+	//     changed; a restore counts it as done, so a retried restore can send
+	//     everything again.
+	//   - RESOURCE_EXHAUSTED: size_bytes is larger than git-svc's LFS limit
+	//     (GIT2_GITSVC_MAX_LFS_OBJECT_SIZE, 5 GiB by default); the message
+	//     names the limit. Raise the limit and send the object again.
+	PutLFSObject(grpc.ClientStreamingServer[PutLFSObjectRequest, PutLFSObjectResponse]) error
 	mustEmbedUnimplementedBundleServiceServer()
 }
 
@@ -246,6 +423,15 @@ func (UnimplementedBundleServiceServer) CreateBundle(*CreateBundleRequest, grpc.
 }
 func (UnimplementedBundleServiceServer) RestoreBundle(grpc.ClientStreamingServer[RestoreBundleRequest, RestoreBundleResponse]) error {
 	return status.Error(codes.Unimplemented, "method RestoreBundle not implemented")
+}
+func (UnimplementedBundleServiceServer) ListLFSObjects(context.Context, *ListLFSObjectsRequest) (*ListLFSObjectsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListLFSObjects not implemented")
+}
+func (UnimplementedBundleServiceServer) GetLFSObject(*GetLFSObjectRequest, grpc.ServerStreamingServer[GetLFSObjectResponse]) error {
+	return status.Error(codes.Unimplemented, "method GetLFSObject not implemented")
+}
+func (UnimplementedBundleServiceServer) PutLFSObject(grpc.ClientStreamingServer[PutLFSObjectRequest, PutLFSObjectResponse]) error {
+	return status.Error(codes.Unimplemented, "method PutLFSObject not implemented")
 }
 func (UnimplementedBundleServiceServer) mustEmbedUnimplementedBundleServiceServer() {}
 func (UnimplementedBundleServiceServer) testEmbeddedByValue()                       {}
@@ -304,6 +490,42 @@ func _BundleService_RestoreBundle_Handler(srv interface{}, stream grpc.ServerStr
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type BundleService_RestoreBundleServer = grpc.ClientStreamingServer[RestoreBundleRequest, RestoreBundleResponse]
 
+func _BundleService_ListLFSObjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListLFSObjectsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BundleServiceServer).ListLFSObjects(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BundleService_ListLFSObjects_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BundleServiceServer).ListLFSObjects(ctx, req.(*ListLFSObjectsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BundleService_GetLFSObject_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(GetLFSObjectRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(BundleServiceServer).GetLFSObject(m, &grpc.GenericServerStream[GetLFSObjectRequest, GetLFSObjectResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BundleService_GetLFSObjectServer = grpc.ServerStreamingServer[GetLFSObjectResponse]
+
+func _BundleService_PutLFSObject_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(BundleServiceServer).PutLFSObject(&grpc.GenericServerStream[PutLFSObjectRequest, PutLFSObjectResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BundleService_PutLFSObjectServer = grpc.ClientStreamingServer[PutLFSObjectRequest, PutLFSObjectResponse]
+
 // BundleService_ServiceDesc is the grpc.ServiceDesc for BundleService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -315,6 +537,10 @@ var BundleService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListAllRepositories",
 			Handler:    _BundleService_ListAllRepositories_Handler,
 		},
+		{
+			MethodName: "ListLFSObjects",
+			Handler:    _BundleService_ListLFSObjects_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -325,6 +551,16 @@ var BundleService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "RestoreBundle",
 			Handler:       _BundleService_RestoreBundle_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "GetLFSObject",
+			Handler:       _BundleService_GetLFSObject_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "PutLFSObject",
+			Handler:       _BundleService_PutLFSObject_Handler,
 			ClientStreams: true,
 		},
 	},

@@ -21,7 +21,26 @@ var (
 	// ErrFilesExist means RestoreBundle found the repository's files already
 	// on disk.
 	ErrFilesExist = errors.New("repository files already exist")
+	// ErrNoFiles means a live repository has no files on disk yet: its
+	// restore has not run RestoreBundle.
+	ErrNoFiles = errors.New("repository has no files")
+	// ErrLFSObjectExists means PutLFSObject found the object already there.
+	ErrLFSObjectExists = errors.New("LFS object already exists")
+	// ErrLFSObjectMissing means a live repository lacks an LFS object that
+	// was asked for by OID.
+	ErrLFSObjectMissing = errors.New("LFS object missing")
 )
+
+// LFSTooLargeError is returned for an LFS object larger than the LFS limit
+// (GIT2_GITSVC_MAX_LFS_OBJECT_SIZE, ADR 0019). Its message is safe to show
+// to API clients.
+type LFSTooLargeError struct {
+	Limit int64 // bytes
+}
+
+func (e *LFSTooLargeError) Error() string {
+	return fmt.Sprintf("the LFS object is larger than the limit of %d bytes (GIT2_GITSVC_MAX_LFS_OBJECT_SIZE)", e.Limit)
+}
 
 // TooLargeError is returned by RestoreBundle for a bundle larger than the
 // restore limit (GIT2_GITSVC_MAX_RESTORE_SIZE, ADR 0015). Its message is safe

@@ -342,6 +342,401 @@ func (*RestoreBundleResponse) Descriptor() ([]byte, []int) {
 	return file_git_v1_bundle_proto_rawDescGZIP(), []int{5}
 }
 
+// ListLFSObjectsRequest is the input of ListLFSObjects.
+type ListLFSObjectsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the repository. Required.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Maximum number of objects to return. 0 means the default of 100.
+	// Values above 1000 are treated as 1000. Negative values are rejected.
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Token from a previous response's next_page_token, for the same
+	// repository, to get the next page. Empty for the first page. Tokens are
+	// opaque: do not parse or build them.
+	PageToken     string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListLFSObjectsRequest) Reset() {
+	*x = ListLFSObjectsRequest{}
+	mi := &file_git_v1_bundle_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListLFSObjectsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListLFSObjectsRequest) ProtoMessage() {}
+
+func (x *ListLFSObjectsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListLFSObjectsRequest.ProtoReflect.Descriptor instead.
+func (*ListLFSObjectsRequest) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListLFSObjectsRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *ListLFSObjectsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListLFSObjectsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+// ListLFSObjectsResponse is the output of ListLFSObjects.
+type ListLFSObjectsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Objects on this page, sorted by oid.
+	Objects []*LFSObject `protobuf:"bytes,1,rep,name=objects,proto3" json:"objects,omitempty"`
+	// Token for the next page. Empty if this is the last page.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListLFSObjectsResponse) Reset() {
+	*x = ListLFSObjectsResponse{}
+	mi := &file_git_v1_bundle_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListLFSObjectsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListLFSObjectsResponse) ProtoMessage() {}
+
+func (x *ListLFSObjectsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListLFSObjectsResponse.ProtoReflect.Descriptor instead.
+func (*ListLFSObjectsResponse) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListLFSObjectsResponse) GetObjects() []*LFSObject {
+	if x != nil {
+		return x.Objects
+	}
+	return nil
+}
+
+func (x *ListLFSObjectsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+// LFSObject is one Git LFS object of a repository.
+type LFSObject struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The object's ID: the SHA-256 of its content, 64 lowercase hex
+	// characters, as in the LFS pointer file.
+	Oid string `protobuf:"bytes,1,opt,name=oid,proto3" json:"oid,omitempty"`
+	// The object's size in bytes.
+	SizeBytes     int64 `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LFSObject) Reset() {
+	*x = LFSObject{}
+	mi := &file_git_v1_bundle_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LFSObject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LFSObject) ProtoMessage() {}
+
+func (x *LFSObject) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LFSObject.ProtoReflect.Descriptor instead.
+func (*LFSObject) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *LFSObject) GetOid() string {
+	if x != nil {
+		return x.Oid
+	}
+	return ""
+}
+
+func (x *LFSObject) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+// GetLFSObjectRequest is the input of GetLFSObject.
+type GetLFSObjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the repository. Required.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// ID of the object, 64 lowercase hex characters. Required.
+	Oid           string `protobuf:"bytes,2,opt,name=oid,proto3" json:"oid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLFSObjectRequest) Reset() {
+	*x = GetLFSObjectRequest{}
+	mi := &file_git_v1_bundle_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLFSObjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLFSObjectRequest) ProtoMessage() {}
+
+func (x *GetLFSObjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLFSObjectRequest.ProtoReflect.Descriptor instead.
+func (*GetLFSObjectRequest) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetLFSObjectRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *GetLFSObjectRequest) GetOid() string {
+	if x != nil {
+		return x.Oid
+	}
+	return ""
+}
+
+// GetLFSObjectResponse is one message of GetLFSObject's stream.
+type GetLFSObjectResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The next piece of the object, at most 64 KiB.
+	Data          []byte `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetLFSObjectResponse) Reset() {
+	*x = GetLFSObjectResponse{}
+	mi := &file_git_v1_bundle_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetLFSObjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetLFSObjectResponse) ProtoMessage() {}
+
+func (x *GetLFSObjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetLFSObjectResponse.ProtoReflect.Descriptor instead.
+func (*GetLFSObjectResponse) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetLFSObjectResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// PutLFSObjectRequest is one message of PutLFSObject's stream.
+type PutLFSObjectRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ID of the repository. Required in the first message, and must be empty
+	// in every later one.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// ID of the object, 64 lowercase hex characters. Required in the first
+	// message, and must be empty in every later one.
+	Oid string `protobuf:"bytes,2,opt,name=oid,proto3" json:"oid,omitempty"`
+	// The object's size in bytes. Set in the first message, and must be 0 in
+	// every later one.
+	SizeBytes int64 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// The next piece of the object, in order. Pieces may have any size up to
+	// gRPC's message limit of 4 MiB; 64 KiB is a good size. Empty in every
+	// message for an empty object.
+	Data          []byte `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutLFSObjectRequest) Reset() {
+	*x = PutLFSObjectRequest{}
+	mi := &file_git_v1_bundle_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutLFSObjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutLFSObjectRequest) ProtoMessage() {}
+
+func (x *PutLFSObjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutLFSObjectRequest.ProtoReflect.Descriptor instead.
+func (*PutLFSObjectRequest) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PutLFSObjectRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *PutLFSObjectRequest) GetOid() string {
+	if x != nil {
+		return x.Oid
+	}
+	return ""
+}
+
+func (x *PutLFSObjectRequest) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *PutLFSObjectRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// PutLFSObjectResponse is the output of PutLFSObject. It is empty on
+// purpose, so fields can be added later without breaking callers.
+type PutLFSObjectResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PutLFSObjectResponse) Reset() {
+	*x = PutLFSObjectResponse{}
+	mi := &file_git_v1_bundle_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PutLFSObjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PutLFSObjectResponse) ProtoMessage() {}
+
+func (x *PutLFSObjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_git_v1_bundle_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PutLFSObjectResponse.ProtoReflect.Descriptor instead.
+func (*PutLFSObjectResponse) Descriptor() ([]byte, []int) {
+	return file_git_v1_bundle_proto_rawDescGZIP(), []int{12}
+}
+
 var File_git_v1_bundle_proto protoreflect.FileDescriptor
 
 const file_git_v1_bundle_proto_rawDesc = "" +
@@ -362,11 +757,38 @@ const file_git_v1_bundle_proto_rawDesc = "" +
 	"\x14RestoreBundleRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x12\n" +
 	"\x04data\x18\x02 \x01(\fR\x04data\"\x17\n" +
-	"\x15RestoreBundleResponse2\x8c\x02\n" +
+	"\x15RestoreBundleResponse\"x\n" +
+	"\x15ListLFSObjectsRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1b\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x03 \x01(\tR\tpageToken\"m\n" +
+	"\x16ListLFSObjectsResponse\x12+\n" +
+	"\aobjects\x18\x01 \x03(\v2\x11.git.v1.LFSObjectR\aobjects\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"<\n" +
+	"\tLFSObject\x12\x10\n" +
+	"\x03oid\x18\x01 \x01(\tR\x03oid\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\"L\n" +
+	"\x13GetLFSObjectRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x10\n" +
+	"\x03oid\x18\x02 \x01(\tR\x03oid\"*\n" +
+	"\x14GetLFSObjectResponse\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\x7f\n" +
+	"\x13PutLFSObjectRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x10\n" +
+	"\x03oid\x18\x02 \x01(\tR\x03oid\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x12\n" +
+	"\x04data\x18\x04 \x01(\fR\x04data\"\x16\n" +
+	"\x14PutLFSObjectResponse2\xf7\x03\n" +
 	"\rBundleService\x12^\n" +
 	"\x13ListAllRepositories\x12\".git.v1.ListAllRepositoriesRequest\x1a#.git.v1.ListAllRepositoriesResponse\x12K\n" +
 	"\fCreateBundle\x12\x1b.git.v1.CreateBundleRequest\x1a\x1c.git.v1.CreateBundleResponse0\x01\x12N\n" +
-	"\rRestoreBundle\x12\x1c.git.v1.RestoreBundleRequest\x1a\x1d.git.v1.RestoreBundleResponse(\x01B\x8e\x01\n" +
+	"\rRestoreBundle\x12\x1c.git.v1.RestoreBundleRequest\x1a\x1d.git.v1.RestoreBundleResponse(\x01\x12O\n" +
+	"\x0eListLFSObjects\x12\x1d.git.v1.ListLFSObjectsRequest\x1a\x1e.git.v1.ListLFSObjectsResponse\x12K\n" +
+	"\fGetLFSObject\x12\x1b.git.v1.GetLFSObjectRequest\x1a\x1c.git.v1.GetLFSObjectResponse0\x01\x12K\n" +
+	"\fPutLFSObject\x12\x1b.git.v1.PutLFSObjectRequest\x1a\x1c.git.v1.PutLFSObjectResponse(\x01B\x8e\x01\n" +
 	"\n" +
 	"com.git.v1B\vBundleProtoP\x01Z:github.com/git2-project/git2-codeplane/gen/go/git/v1;gitv1\xa2\x02\x03GXX\xaa\x02\x06Git.V1\xca\x02\x06Git\\V1\xe2\x02\x12Git\\V1\\GPBMetadata\xea\x02\aGit::V1b\x06proto3"
 
@@ -382,7 +804,7 @@ func file_git_v1_bundle_proto_rawDescGZIP() []byte {
 	return file_git_v1_bundle_proto_rawDescData
 }
 
-var file_git_v1_bundle_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_git_v1_bundle_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_git_v1_bundle_proto_goTypes = []any{
 	(*ListAllRepositoriesRequest)(nil),  // 0: git.v1.ListAllRepositoriesRequest
 	(*ListAllRepositoriesResponse)(nil), // 1: git.v1.ListAllRepositoriesResponse
@@ -390,21 +812,35 @@ var file_git_v1_bundle_proto_goTypes = []any{
 	(*CreateBundleResponse)(nil),        // 3: git.v1.CreateBundleResponse
 	(*RestoreBundleRequest)(nil),        // 4: git.v1.RestoreBundleRequest
 	(*RestoreBundleResponse)(nil),       // 5: git.v1.RestoreBundleResponse
-	(*Repository)(nil),                  // 6: git.v1.Repository
+	(*ListLFSObjectsRequest)(nil),       // 6: git.v1.ListLFSObjectsRequest
+	(*ListLFSObjectsResponse)(nil),      // 7: git.v1.ListLFSObjectsResponse
+	(*LFSObject)(nil),                   // 8: git.v1.LFSObject
+	(*GetLFSObjectRequest)(nil),         // 9: git.v1.GetLFSObjectRequest
+	(*GetLFSObjectResponse)(nil),        // 10: git.v1.GetLFSObjectResponse
+	(*PutLFSObjectRequest)(nil),         // 11: git.v1.PutLFSObjectRequest
+	(*PutLFSObjectResponse)(nil),        // 12: git.v1.PutLFSObjectResponse
+	(*Repository)(nil),                  // 13: git.v1.Repository
 }
 var file_git_v1_bundle_proto_depIdxs = []int32{
-	6, // 0: git.v1.ListAllRepositoriesResponse.repositories:type_name -> git.v1.Repository
-	0, // 1: git.v1.BundleService.ListAllRepositories:input_type -> git.v1.ListAllRepositoriesRequest
-	2, // 2: git.v1.BundleService.CreateBundle:input_type -> git.v1.CreateBundleRequest
-	4, // 3: git.v1.BundleService.RestoreBundle:input_type -> git.v1.RestoreBundleRequest
-	1, // 4: git.v1.BundleService.ListAllRepositories:output_type -> git.v1.ListAllRepositoriesResponse
-	3, // 5: git.v1.BundleService.CreateBundle:output_type -> git.v1.CreateBundleResponse
-	5, // 6: git.v1.BundleService.RestoreBundle:output_type -> git.v1.RestoreBundleResponse
-	4, // [4:7] is the sub-list for method output_type
-	1, // [1:4] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	13, // 0: git.v1.ListAllRepositoriesResponse.repositories:type_name -> git.v1.Repository
+	8,  // 1: git.v1.ListLFSObjectsResponse.objects:type_name -> git.v1.LFSObject
+	0,  // 2: git.v1.BundleService.ListAllRepositories:input_type -> git.v1.ListAllRepositoriesRequest
+	2,  // 3: git.v1.BundleService.CreateBundle:input_type -> git.v1.CreateBundleRequest
+	4,  // 4: git.v1.BundleService.RestoreBundle:input_type -> git.v1.RestoreBundleRequest
+	6,  // 5: git.v1.BundleService.ListLFSObjects:input_type -> git.v1.ListLFSObjectsRequest
+	9,  // 6: git.v1.BundleService.GetLFSObject:input_type -> git.v1.GetLFSObjectRequest
+	11, // 7: git.v1.BundleService.PutLFSObject:input_type -> git.v1.PutLFSObjectRequest
+	1,  // 8: git.v1.BundleService.ListAllRepositories:output_type -> git.v1.ListAllRepositoriesResponse
+	3,  // 9: git.v1.BundleService.CreateBundle:output_type -> git.v1.CreateBundleResponse
+	5,  // 10: git.v1.BundleService.RestoreBundle:output_type -> git.v1.RestoreBundleResponse
+	7,  // 11: git.v1.BundleService.ListLFSObjects:output_type -> git.v1.ListLFSObjectsResponse
+	10, // 12: git.v1.BundleService.GetLFSObject:output_type -> git.v1.GetLFSObjectResponse
+	12, // 13: git.v1.BundleService.PutLFSObject:output_type -> git.v1.PutLFSObjectResponse
+	8,  // [8:14] is the sub-list for method output_type
+	2,  // [2:8] is the sub-list for method input_type
+	2,  // [2:2] is the sub-list for extension type_name
+	2,  // [2:2] is the sub-list for extension extendee
+	0,  // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_git_v1_bundle_proto_init() }
@@ -419,7 +855,7 @@ func file_git_v1_bundle_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_git_v1_bundle_proto_rawDesc), len(file_git_v1_bundle_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

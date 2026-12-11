@@ -1,0 +1,189 @@
+// The rules of protected branches (git2-codeplane ADR 0018). Conventions are
+// those of repository.proto.
+syntax = "proto3";
+
+package git.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// BranchProtectionService stores the rules of protected branches.
+//
+// git-svc applies the push rule itself: its pre-receive hook refuses a push
+// that deletes a protected branch, rewrites its history (a force-push), or
+// comes from a user whose level is below push_access. The level comes from
+// the gateway's X-Git2-Repo-Role header. OperationService.DeleteBranch
+// refuses a protected branch too.
+//
+// dash-api applies the merge rule: before every MergeBranches it calls
+// GetBranchProtection for the target branch and checks merge_access and
+// required_approvals. Merges do not run the push hook.
+//
+// Like the rest of git.v1, these RPCs do not check who calls them: dash-api
+// checks the "maintain" level before it changes a rule.
+//
+// A rule names one branch exactly ("main" is not "Main", and does not cover
+// "refs/tags/main"); there are no wildcards. A rule may name a branch that
+// does not exist yet. A repository has at most 100 rules.
+service BranchProtectionService {
+  // SetBranchProtection creates the rule of a branch, or replaces it.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id is not a UUID, branch is not a
+  //     valid branch name, push_access or merge_access is unset, or
+  //     required_approvals is not between 0 and 10.
+  //   - NOT_FOUND: the repository does not exist.
+  //   - FAILED_PRECONDITION: the repository has 100 rules already, and
+  //     the branch has none. Replacing a rule is always possible.
+  rpc SetBranchProtection(SetBranchProtectionRequest) returns (SetBranchProtectionResponse);
+
+  // GetBranchProtection returns the rule of a branch.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id is not a UUID, or branch is not a
+  //     valid branch name.
+  //   - NOT_FOUND: the branch has no rule, so it is not protected, or the
+  //     repository does not exist. The message tells them apart: "branch
+  //     protection not found" or "repository not found".
+  rpc GetBranchProtection(GetBranchProtectionRequest) returns (GetBranchProtectionResponse);
+
+  // ListBranchProtections returns every rule of a repository, by branch
+  // name in byte order. A repository has at most 100 rules, so there is
+  // one page only.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id is not a UUID.
+  //   - NOT_FOUND: the repository does not exist.
+  rpc ListBranchProtections(ListBranchProtectionsRequest) returns (ListBranchProtectionsResponse);
+
+  // DeleteBranchProtection removes the rule of a branch, which is then no
+  // longer protected. Pushes that already started keep the rules they read
+  // at their start.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: as for GetBranchProtection.
+  //   - NOT_FOUND: the branch has no rule, or the repository does not exist.
+  //     The message tells them apart, as for GetBranchProtection.
+  rpc DeleteBranchProtection(DeleteBranchProtectionRequest) returns (DeleteBranchProtectionResponse);
+}
+
+// PushAccess is who may push directly to a protected branch: the lowest
+// repository level (dash-api's read < write < maintain) that may. Creating
+// the branch by push counts as a direct push. Force-pushes and deletions are
+// refused whatever the level.
+enum PushAccess {
+  // Not set. Rejected with INVALID_ARGUMENT.
+  PUSH_ACCESS_UNSPECIFIED = 0;
+
+  // No one may push; the branch changes only through merges.
+  PUSH_ACCESS_NOBODY = 1;
+
+  // Users with the "maintain" level may push.
+  PUSH_ACCESS_MAINTAIN = 2;
+
+  // Users with the "write" or "maintain" level may push.
+  PUSH_ACCESS_WRITE = 3;
+}
+
+// MergeAccess is who may merge into a protected branch: the lowest
+// repository level that may. dash-api applies it; git-svc only stores it.
+enum MergeAccess {
+  // Not set. Rejected with INVALID_ARGUMENT.
+  MERGE_ACCESS_UNSPECIFIED = 0;
+
+  // Users with the "maintain" level may merge.
+  MERGE_ACCESS_MAINTAIN = 1;
+
+  // Users with the "write" or "maintain" level may merge.
+  MERGE_ACCESS_WRITE = 2;
+}
+
+// BranchProtection is the rule of one protected branch.
+message BranchProtection {
+  // Name of the branch, without "refs/heads/", for example "main".
+  string branch = 1;
+
+  // Who may push directly.
+  PushAccess push_access = 2;
+
+  // Who may merge.
+  MergeAccess merge_access = 3;
+
+  // Approvals a merge request needs before it may be merged, 0 to 10.
+  int32 required_approvals = 4;
+
+  // When the rule was first saved.
+  google.protobuf.Timestamp created_at = 5;
+
+  // When the rule was last saved.
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+// SetBranchProtectionRequest is the input of SetBranchProtection.
+message SetBranchProtectionRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+
+  // Name of the branch, without "refs/heads/". Required. The branch need
+  // not exist.
+  string branch = 2;
+
+  // Who may push directly. Required.
+  PushAccess push_access = 3;
+
+  // Who may merge. Required.
+  MergeAccess merge_access = 4;
+
+  // Approvals a merge request needs, 0 to 10.
+  int32 required_approvals = 5;
+}
+
+// SetBranchProtectionResponse is the output of SetBranchProtection.
+message SetBranchProtectionResponse {
+  // The rule as saved.
+  BranchProtection protection = 1;
+
+  // True when the branch had no rule before (dash-api answers 201), false
+  // when its rule was replaced (200).
+  bool created = 2;
+}
+
+// GetBranchProtectionRequest is the input of GetBranchProtection.
+message GetBranchProtectionRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+
+  // Name of the branch, without "refs/heads/". Required.
+  string branch = 2;
+}
+
+// GetBranchProtectionResponse is the output of GetBranchProtection.
+message GetBranchProtectionResponse {
+  // The rule of the branch.
+  BranchProtection protection = 1;
+}
+
+// ListBranchProtectionsRequest is the input of ListBranchProtections.
+message ListBranchProtectionsRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+}
+
+// ListBranchProtectionsResponse is the output of ListBranchProtections.
+message ListBranchProtectionsResponse {
+  // Every rule of the repository, by branch name in byte order. Empty when
+  // no branch is protected.
+  repeated BranchProtection protections = 1;
+}
+
+// DeleteBranchProtectionRequest is the input of DeleteBranchProtection.
+message DeleteBranchProtectionRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+
+  // Name of the branch, without "refs/heads/". Required.
+  string branch = 2;
+}
+
+// DeleteBranchProtectionResponse is the output of DeleteBranchProtection. It
+// is empty: the branch is no longer protected.
+message DeleteBranchProtectionResponse {}

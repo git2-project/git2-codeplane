@@ -43,6 +43,10 @@ message Branch {
 
   // True for the repository's default branch.
   bool is_default = 3;
+
+  // True when a rule of BranchProtectionService names the branch
+  // (branch_protection.proto).
+  bool protected = 4;
 }
 
 // Tag is one tag.

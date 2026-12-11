@@ -33,7 +33,10 @@ type Branch struct {
 	// The commit the branch points to.
 	Commit *Commit `protobuf:"bytes,2,opt,name=commit,proto3" json:"commit,omitempty"`
 	// True for the repository's default branch.
-	IsDefault     bool `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	IsDefault bool `protobuf:"varint,3,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+	// True when a rule of BranchProtectionService names the branch
+	// (branch_protection.proto).
+	Protected     bool `protobuf:"varint,4,opt,name=protected,proto3" json:"protected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -85,6 +88,13 @@ func (x *Branch) GetCommit() *Commit {
 func (x *Branch) GetIsDefault() bool {
 	if x != nil {
 		return x.IsDefault
+	}
+	return false
+}
+
+func (x *Branch) GetProtected() bool {
+	if x != nil {
+		return x.Protected
 	}
 	return false
 }
@@ -411,12 +421,13 @@ var File_git_v1_ref_proto protoreflect.FileDescriptor
 
 const file_git_v1_ref_proto_rawDesc = "" +
 	"\n" +
-	"\x10git/v1/ref.proto\x12\x06git.v1\x1a\x13git/v1/commit.proto\"c\n" +
+	"\x10git/v1/ref.proto\x12\x06git.v1\x1a\x13git/v1/commit.proto\"\x81\x01\n" +
 	"\x06Branch\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12&\n" +
 	"\x06commit\x18\x02 \x01(\v2\x0e.git.v1.CommitR\x06commit\x12\x1d\n" +
 	"\n" +
-	"is_default\x18\x03 \x01(\bR\tisDefault\"l\n" +
+	"is_default\x18\x03 \x01(\bR\tisDefault\x12\x1c\n" +
+	"\tprotected\x18\x04 \x01(\bR\tprotected\"l\n" +
 	"\x03Tag\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12&\n" +
 	"\x06commit\x18\x02 \x01(\v2\x0e.git.v1.CommitR\x06commit\x12\x1d\n" +

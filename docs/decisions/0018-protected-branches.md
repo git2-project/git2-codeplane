@@ -67,7 +67,7 @@ A new table, `git_svc.protected_branches`:
 | `required_approvals` | `smallint`, `CHECK` 0 to 10 | |
 | `created_at`, `updated_at` | `timestamptz` | |
 
-- The migration goes into git2 (ADR 0006), with a byte-identical copy in this repo. Its number is `015` (`013` and `014` are taken by git2#80 and git2#84), unless another PR claims it first; `helpers/ci/check-migrations.sh origin/dev/main` shows the gaps when the PR opens.
+- The migration goes into git2 (ADR 0006), with a byte-identical copy in this repo. It takes the next free number when the git-svc PR opens; `helpers/ci/check-migrations.sh origin/dev/main` shows the gaps.
 - Rules of a soft-deleted repository stay until the repository's row is removed, then go with it (`ON DELETE CASCADE`).
 - `db.CheckSchema` adds the table to its required tables, so git-svc does not start before the migration is applied (deploy order: migration first).
 - No event when rules change in v0. dash-api can log who changed them.
@@ -108,7 +108,7 @@ A new table, `git_svc.protected_branches`:
    `deny` marks a branch this pusher may not push to directly; `allow` one they may. Branch names cannot contain spaces or line breaks (ADR 0009). A file has no size limit, unlike one environment string (128 KiB on Linux).
 3. The `pre-receive` hook refuses the whole push if `GIT2_BRANCH_RULES` is missing or its file cannot be read, so a hook started without git-svc's rules never accepts everything. Otherwise it reads the ref updates on stdin and refuses the whole push if any update:
    - deletes a protected branch (`new_sha` all zeros);
-   - is not a fast-forward of a protected branch (`git merge-base --is-ancestor old new` fails);
+   - is not a fast-forward of a protected branch: `old_sha` is not all zeros and `git merge-base --is-ancestor old new` fails. Creating a protected branch (`old_sha` all zeros) is a direct push, checked by `push_access` only;
    - touches a `deny` branch.
 4. The hook prints one line per refused ref, which `git` shows as `remote: ...`, for example `remote: git2: main is protected: force-pushes are not allowed`. git adds `! [remote rejected] main -> main (pre-receive hook declined)`.
 5. A refused push moves no ref, so `post-receive` does not run and no `RepositoryPushed` is written.
@@ -162,6 +162,7 @@ Between steps 1 and 3 the branch is unprotected. dash-api's log shows who remove
 - **git-svc.** The migration and its copy, `BranchProtectionService`, `Branch.protected`, the hook, and `DeleteBranch`'s new refusal. Tests with the real `git` CLI, also with the devcontainer's git 2.39:
   - a direct push by a user who may not push, a force-push and a deletion of a protected branch are each refused, with a message;
   - the refusal paths: the rules cannot be read, the hook runs without `GIT2_BRANCH_RULES`, the role header has an unknown value or is `read`, and the hook binary is missing;
+  - creating a protected branch by push is allowed or refused by `push_access` alone;
   - after each refusal the refs are unchanged and no event is written;
   - a tag named like a protected branch (`refs/tags/main`) is not affected;
   - an allowed push still works, and unprotected branches are not affected.

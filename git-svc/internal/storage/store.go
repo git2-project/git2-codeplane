@@ -19,6 +19,9 @@ type Store struct {
 	layout     *Layout
 	git        *gitcmd.Runner
 	maxRestore int64 // the largest bundle Restore takes; 0 means no limit
+	// maxLFSObject is the largest LFS object PutLFSObject takes; 0 means no
+	// limit.
+	maxLFSObject int64
 }
 
 // NewStore returns a Store that keeps repositories in layout and runs git

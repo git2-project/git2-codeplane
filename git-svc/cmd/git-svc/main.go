@@ -94,6 +94,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 
 	store := storage.NewStore(layout, git)
 	store.SetMaxRestoreSize(cfg.MaxRestoreSize)
+	store.SetMaxLFSObjectSize(cfg.MaxLFSObjectSize)
 	// Nothing is served yet, so no restore is running (ADR 0015). Leftovers
 	// only take disk space, so failing to remove them does not stop git-svc.
 	switch n, err := store.RemoveRestoreLeftovers(); {
@@ -101,6 +102,12 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		log.Warn("remove unfinished restores", slog.String("err", err.Error()))
 	case n > 0:
 		log.Info("removed unfinished restores", slog.Int("count", n))
+	}
+	switch n, err := store.RemoveLFSUploadLeftovers(); {
+	case err != nil:
+		log.Warn("remove unfinished LFS uploads", slog.String("err", err.Error()))
+	case n > 0:
+		log.Info("removed unfinished LFS uploads", slog.Int("count", n))
 	}
 
 	pool, err := db.Open(ctx, cfg.PostgresDSN, cfg.PostgresMaxConns)
@@ -123,6 +130,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		Git:    git,
 		Repos:  repos,
 		Pushes: repos,
+		LFS:    store,
 		Ready:  pool.Ping,
 	})
 	if err != nil {

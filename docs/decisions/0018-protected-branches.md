@@ -1,7 +1,7 @@
 # 0018. Protected branches
 
-- Status: Proposed. Needs Bilge (Dash) and Ceyda (Deploy), as a contract change (NFR-28).
-- Date: 2026-12-04, updated 2026-12-08 after review
+- Status: Proposed. Approved by Bilge (Dash) on 2026-12-11 in #33; needs Ceyda (Deploy), as a contract change (NFR-28).
+- Date: 2026-12-04, updated 2026-12-08 and 2026-12-11 after review, and with the implementation
 - Issue: #25 (WBS-7.1)
 
 ## Context
@@ -166,6 +166,21 @@ Between steps 1 and 3 the branch is unprotected. dash-api's log shows who remove
   - after each refusal the refs are unchanged and no event is written;
   - a tag named like a protected branch (`refs/tags/main`) is not affected;
   - an allowed push still works, and unprotected branches are not affected.
+
+## Implementation notes
+
+Choices made while building it, inside the decision above:
+
+- **Contract details.** `push_access` and `merge_access` are enums (`PUSH_ACCESS_NOBODY`, `PUSH_ACCESS_MAINTAIN`, `PUSH_ACCESS_WRITE`; `MERGE_ACCESS_MAINTAIN`, `MERGE_ACCESS_WRITE`), and the unset value is `INVALID_ARGUMENT`. dash-api maps them to its REST strings. `SetBranchProtectionResponse.created` tells dash-api whether to answer `201` or `200`.
+- **One page.** `ListBranchProtections` returns every rule at once, without page tokens, unlike other list RPCs (ADR 0008): the 100-rule limit bounds the answer.
+- **Two kinds of `NOT_FOUND`.** `GetBranchProtection` and `DeleteBranchProtection` answer `NOT_FOUND` both for a missing repository and for a branch without a rule. The messages tell them apart ("repository not found", "branch protection not found"). dash-api's merge check runs on a repository it has just read, so for it `NOT_FOUND` means unprotected.
+- **The 100-rule limit** is checked in a transaction that locks the repository's row (`FOR NO KEY UPDATE`), so two calls cannot both add the 100th rule.
+- **Package `hook`** holds the hook: the rules file format and the check, with the git call injected for table tests. `main` runs it for `git-svc hook pre-receive` before it reads any configuration. The rules file is `<storage root>/tmp/push-*.rules`, removed after the push.
+- **Fail closed, everywhere.** The hook refuses the whole push if the variable is missing, the file cannot be read, a line of the file or of git's input is malformed, or `merge-base` fails for a reason other than "not an ancestor" (for example a branch moved to a non-commit object).
+- **The level header is read for the push's ref advertisement too** (`info/refs?service=git-receive-pack`), so `read` gets `403` before git starts.
+- **Startup check.** git-svc runs both hooks once at startup: `pre-receive` with an empty rules file and no updates, so a missing or moved binary fails the start, not every push. The check allows 30 seconds per hook; with `-race`, a loaded machine took more than 10.
+- **Tests run the test binary as the hook:** packages `smarthttp` and `main` have a `TestMain` that hands `hook ...` arguments to the hook. Without it, the startup check in any test would start the whole test suite again.
+- **`DeleteBranch` order:** the default branch is refused first, then the rule is read (`UNAVAILABLE` when it cannot be), then git deletes.
 
 ## Not in v0
 

@@ -443,7 +443,7 @@ func TestInstallHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := installHooks(dir); err != nil {
+	if err := installHooks(dir, "/usr/local/bin/git-svc"); err != nil {
 		t.Fatalf("installHooks() error = %v", err)
 	}
 	got, err := os.ReadFile(path) //nolint:gosec // G304: the test's own temp file.
@@ -453,7 +453,11 @@ func TestInstallHooks(t *testing.T) {
 	if fi, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0) {
 		t.Errorf("hook mode = %v (error %v), want executable", fi.Mode(), err)
 	}
-	wantOnlyHook(t, dir)
+	pre, err := os.ReadFile(filepath.Join(dir, "pre-receive")) //nolint:gosec // G304: the test's own temp file.
+	if err != nil || !strings.Contains(string(pre), "\nexec '/usr/local/bin/git-svc' hook pre-receive\n") {
+		t.Errorf("pre-receive hook = %q (error %v), want it to exec git-svc's hook", pre, err)
+	}
+	wantOnlyHooks(t, dir)
 }
 
 // Two git-svc processes starting on one storage root must not publish a
@@ -466,7 +470,7 @@ func TestInstallHooksConcurrently(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
-			if err := installHooks(dir); err != nil {
+			if err := installHooks(dir, "/usr/local/bin/git-svc"); err != nil {
 				t.Errorf("installHooks() error = %v", err)
 			}
 		})
@@ -477,18 +481,22 @@ func TestInstallHooksConcurrently(t *testing.T) {
 	if err != nil || string(got) != postReceiveHook {
 		t.Errorf("hook = %q (error %v), want the current hook", got, err)
 	}
-	wantOnlyHook(t, dir)
+	wantOnlyHooks(t, dir)
 }
 
-// wantOnlyHook checks that no temporary file was left next to the hook.
-func wantOnlyHook(t *testing.T, dir string) {
+// wantOnlyHooks checks that no temporary file was left next to the hooks.
+func wantOnlyHooks(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "post-receive" {
-		t.Errorf("hooks directory holds %v, want only post-receive", entries)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{"post-receive", "pre-receive"}) {
+		t.Errorf("hooks directory holds %v, want only post-receive and pre-receive", names)
 	}
 }
 
@@ -496,21 +504,38 @@ func TestCheckHooks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("checkHooks does nothing on Windows")
 	}
-	dir := t.TempDir()
-	if err := installHooks(dir); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := checkHooks(dir); err != nil {
-		t.Errorf("checkHooks() with the installed hook = %v, want nil", err)
+	for _, name := range []string{"post-receive", "pre-receive"} {
+		t.Run(name, func(t *testing.T) {
+			dir, tmp := t.TempDir(), t.TempDir()
+			if err := installHooks(dir, exe); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkHooks(dir, tmp); err != nil {
+				t.Errorf("checkHooks() with the installed hooks = %v, want nil", err)
+			}
+
+			// A hook that cannot be executed fails the same way as one on a
+			// noexec mount: execve returns EACCES, even for root.
+			if err := os.Chmod(filepath.Join(dir, name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkHooks(dir, tmp); err == nil || !strings.Contains(err.Error(), "noexec") {
+				t.Errorf("checkHooks() with a %s hook that cannot run = %v, want an error that names noexec", name, err)
+			}
+		})
 	}
 
-	// A hook that cannot be executed fails the same way as one on a noexec
-	// mount: execve returns EACCES, even for root.
-	if err := os.Chmod(filepath.Join(dir, "post-receive"), 0o600); err != nil {
+	// A pre-receive hook whose binary is gone fails the check too.
+	dir := t.TempDir()
+	if err := installHooks(dir, filepath.Join(t.TempDir(), "gone")); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkHooks(dir); err == nil || !strings.Contains(err.Error(), "noexec") {
-		t.Errorf("checkHooks() with a hook that cannot run = %v, want an error that names noexec", err)
+	if err := checkHooks(dir, t.TempDir()); err == nil || !strings.Contains(err.Error(), "pre-receive") {
+		t.Errorf("checkHooks() with a missing git-svc binary = %v, want an error that names pre-receive", err)
 	}
 }
 
@@ -574,6 +599,7 @@ type testEnv struct {
 	store    *storage.Store
 	repos    *fakeRepos
 	pushes   *fakePushes
+	rules    *fakeRules
 	requests *requestLog
 	git      *gitcmd.Runner // the client's git, with a HOME of its own
 	user     uuid.UUID      // the signed-in user
@@ -599,6 +625,7 @@ func newTestEnv(t *testing.T, configure ...func(*Options)) *testEnv {
 		store:    storage.NewStore(layout, serverGit),
 		repos:    &fakeRepos{live: map[uuid.UUID]bool{}},
 		pushes:   &fakePushes{},
+		rules:    &fakeRules{rules: map[uuid.UUID][]repo.BranchProtection{}},
 		requests: &requestLog{},
 		git:      clientGit,
 		user:     uuid.New(),
@@ -609,6 +636,7 @@ func newTestEnv(t *testing.T, configure ...func(*Options)) *testEnv {
 		Git:    serverGit,
 		Repos:  env.repos,
 		Pushes: env.pushes,
+		Rules:  env.rules,
 	}
 	for _, c := range configure {
 		c(&opts)
@@ -768,6 +796,12 @@ func (f *fakeRepos) Get(_ context.Context, id uuid.UUID) (repo.Repository, error
 	return repo.Repository{ID: id}, nil
 }
 
+// ListBranchProtections lets fakeRepos stand in for browse.Repositories;
+// the push rules come from fakeRules.
+func (f *fakeRepos) ListBranchProtections(_ context.Context, _ uuid.UUID) ([]repo.BranchProtection, error) {
+	return nil, nil
+}
+
 func (f *fakeRepos) add(id uuid.UUID)    { f.mu.Lock(); f.live[id] = true; f.mu.Unlock() }
 func (f *fakeRepos) remove(id uuid.UUID) { f.mu.Lock(); delete(f.live, id); f.mu.Unlock() }
 func (f *fakeRepos) setErr(err error)    { f.mu.Lock(); f.err = err; f.mu.Unlock() }
@@ -799,6 +833,31 @@ func (f *fakePushes) all() []repo.Push {
 }
 
 func (f *fakePushes) setErr(err error) { f.mu.Lock(); f.err = err; f.mu.Unlock() }
+func (f *fakePushes) reset()           { f.mu.Lock(); f.pushes = nil; f.mu.Unlock() }
+
+// fakeRules keeps the rules of protected branches per repository.
+type fakeRules struct {
+	mu    sync.Mutex
+	rules map[uuid.UUID][]repo.BranchProtection
+	err   error
+}
+
+func (f *fakeRules) ListBranchProtections(_ context.Context, id uuid.UUID) ([]repo.BranchProtection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return slices.Clone(f.rules[id]), nil
+}
+
+func (f *fakeRules) set(id uuid.UUID, rules ...repo.BranchProtection) {
+	f.mu.Lock()
+	f.rules[id] = rules
+	f.mu.Unlock()
+}
+
+func (f *fakeRules) setErr(err error) { f.mu.Lock(); f.err = err; f.mu.Unlock() }
 
 // requestLog keeps what the server received.
 type requestLog struct {

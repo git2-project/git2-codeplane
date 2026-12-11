@@ -127,6 +127,11 @@ func (o oneRepo) Get(_ context.Context, id uuid.UUID) (repo.Repository, error) {
 	return repo.Repository{ID: id, DefaultBranch: "main"}, nil
 }
 
+// ListBranchProtections returns no rules: no branch is protected.
+func (o oneRepo) ListBranchProtections(_ context.Context, _ uuid.UUID) ([]repo.BranchProtection, error) {
+	return nil, nil
+}
+
 // waitRPC waits until the server has logged the end of a call of method,
 // for example "/git.v1.CommitService/GetArchive", and returns the first
 // such log line.

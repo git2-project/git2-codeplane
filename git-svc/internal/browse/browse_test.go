@@ -230,10 +230,35 @@ func wantErr(t *testing.T, call string, err, want error) {
 	}
 }
 
-// fakeRepos knows which repositories are live and their default branch.
+// fakeRepos knows which repositories are live, their default branch and
+// their protected branches.
 type fakeRepos struct {
-	mu   sync.Mutex
-	live map[uuid.UUID]string
+	mu        sync.Mutex
+	live      map[uuid.UUID]string
+	protected map[uuid.UUID][]string
+	rulesErr  error
+}
+
+func (f *fakeRepos) ListBranchProtections(_ context.Context, id uuid.UUID) ([]repo.BranchProtection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.rulesErr != nil {
+		return nil, f.rulesErr
+	}
+	var rules []repo.BranchProtection
+	for _, b := range f.protected[id] {
+		rules = append(rules, repo.BranchProtection{Branch: b, PushAccess: repo.PushNobody, MergeAccess: repo.MergeMaintain})
+	}
+	return rules, nil
+}
+
+func (f *fakeRepos) protect(id uuid.UUID, branches ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.protected == nil {
+		f.protected = map[uuid.UUID][]string{}
+	}
+	f.protected[id] = append(f.protected[id], branches...)
 }
 
 func (f *fakeRepos) Get(_ context.Context, id uuid.UUID) (repo.Repository, error) {

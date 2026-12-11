@@ -5,6 +5,10 @@
 // Usage:
 //
 //	git-svc [serve]
+//	git-svc hook pre-receive
+//
+// The second form is git-svc's pre-receive hook, which git runs during a
+// push; it is not meant to be run by hand (ADR 0018).
 //
 // Configuration comes from environment variables; see package config. The
 // database schema comes from the git2 repo's migrations: git-svc checks
@@ -31,6 +35,7 @@ import (
 	"github.com/git2-project/git2-codeplane/git-svc/internal/config"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/db"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/hook"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/maintenance"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/merge"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/relay"
@@ -49,6 +54,12 @@ func main() {
 }
 
 func run(args []string) int {
+	// The hook runs inside git during a push: no configuration, no logs on
+	// stdout, only messages for the pusher on stderr.
+	if len(args) > 0 && args[0] == hook.Command {
+		return hook.Main(args[1:])
+	}
+
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	if len(args) > 0 && args[0] != "serve" {
@@ -123,6 +134,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		Git:    git,
 		Repos:  repos,
 		Pushes: repos,
+		Rules:  repos,
 		Ready:  pool.Ping,
 	})
 	if err != nil {

@@ -50,6 +50,14 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.Aborted, "the branch is being updated; try again")
 	case errors.Is(err, merge.ErrDefaultBranch):
 		return status.Error(codes.FailedPrecondition, "the default branch cannot be deleted")
+	case errors.Is(err, merge.ErrProtectedBranch):
+		return status.Error(codes.FailedPrecondition, "the branch is protected and cannot be deleted")
+	case errors.Is(err, merge.ErrRulesUnavailable):
+		return status.Error(codes.Unavailable, "the branch rules could not be read; try again later")
+	case errors.Is(err, repo.ErrProtectionNotFound):
+		return status.Error(codes.NotFound, "branch protection not found")
+	case errors.Is(err, repo.ErrTooManyProtections):
+		return status.Error(codes.FailedPrecondition, "the repository has the most protected branches allowed (100)")
 	case errors.Is(err, browse.ErrBusy):
 		return status.Error(codes.Unavailable, "too many archives at once, try again")
 	case errors.Is(err, browse.ErrPathNotFound):

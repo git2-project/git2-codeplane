@@ -56,13 +56,41 @@ func newEnv(t *testing.T) *env {
 	return &env{svc: svc, repos: repos, layout: layout, store: storage.NewStore(layout, git), client: client}
 }
 
-// fakeRepos knows which repositories are live and keeps the events.
+// fakeRepos knows which repositories are live and their protected
+// branches, and keeps the events.
 type fakeRepos struct {
 	mu        sync.Mutex
 	live      map[uuid.UUID]bool
+	protected map[string]bool // branches protected in every repository
+	rulesErr  error
 	pushes    []repo.Push
 	recordErr error
 }
+
+func (f *fakeRepos) GetBranchProtection(_ context.Context, id uuid.UUID, branch string) (repo.BranchProtection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.rulesErr != nil:
+		return repo.BranchProtection{}, f.rulesErr
+	case !f.live[id]:
+		return repo.BranchProtection{}, repo.ErrNotFound
+	case !f.protected[branch]:
+		return repo.BranchProtection{}, repo.ErrProtectionNotFound
+	}
+	return repo.BranchProtection{Branch: branch, PushAccess: repo.PushNobody, MergeAccess: repo.MergeMaintain}, nil
+}
+
+func (f *fakeRepos) protect(branch string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.protected == nil {
+		f.protected = map[string]bool{}
+	}
+	f.protected[branch] = true
+}
+
+func (f *fakeRepos) setRulesErr(err error) { f.mu.Lock(); f.rulesErr = err; f.mu.Unlock() }
 
 func (f *fakeRepos) Get(_ context.Context, id uuid.UUID) (repo.Repository, error) {
 	f.mu.Lock()

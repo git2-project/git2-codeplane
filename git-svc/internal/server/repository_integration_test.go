@@ -473,6 +473,8 @@ type testEnv struct {
 	refs    gitv1.RefServiceClient
 	commits gitv1.CommitServiceClient
 	bundles gitv1.BundleServiceClient
+	rules   gitv1.BranchProtectionServiceClient
+	ops     gitv1.OperationServiceClient
 	pool    *pgxpool.Pool
 	layout  *storage.Layout
 	store   *storage.Store
@@ -513,6 +515,8 @@ func newTestEnv(t *testing.T, mode testdb.Mode) *testEnv {
 		refs:    gitv1.NewRefServiceClient(conn),
 		commits: gitv1.NewCommitServiceClient(conn),
 		bundles: gitv1.NewBundleServiceClient(backup),
+		rules:   gitv1.NewBranchProtectionServiceClient(conn),
+		ops:     gitv1.NewOperationServiceClient(conn),
 		pool:    pool,
 		layout:  layout,
 		store:   store,

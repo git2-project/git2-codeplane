@@ -45,6 +45,9 @@ type UpdateParams struct {
 // must not get a HEAD that points nowhere. In a repository without branches
 // any valid name is taken, as in Create; the first push to it makes it real.
 //
+// A default branch equal to the current one sets HEAD again, which repairs
+// a HEAD that no longer matches the row; the row is not changed for it.
+//
 // updated_at changes only when a value does. No event is written: no
 // service follows metadata changes yet.
 func (s *Service) Update(ctx context.Context, p UpdateParams) (Repository, error) {
@@ -75,8 +78,16 @@ func (s *Service) Update(ctx context.Context, p UpdateParams) (Repository, error
 		if p.Description != nil {
 			description = *p.Description
 		}
+		if p.DefaultBranch != nil && branch == r.DefaultBranch {
+			// Saving the current default branch again points HEAD at it
+			// again: the repair when restoreHead failed. symbolic-ref is
+			// idempotent, and the row is not touched for it.
+			if err := s.store.SetHead(ctx, p.ID, branch); err != nil {
+				return err
+			}
+		}
 		if branch == r.DefaultBranch && description == r.Description {
-			return nil // nothing changes, updated_at included
+			return nil // nothing changes in the row, updated_at included
 		}
 
 		if branch != r.DefaultBranch {
@@ -111,10 +122,11 @@ func (s *Service) Update(ctx context.Context, p UpdateParams) (Repository, error
 
 // restoreHead points HEAD back to the default branch in the row, after an
 // update moved HEAD but could not change the row. If that fails too, HEAD
-// and the row disagree until the next update: the error is logged.
+// and the row disagree: the error is logged, with the repair, which is an
+// UpdateRepository that sets the same default branch again.
 func (s *Service) restoreHead(ctx context.Context, id uuid.UUID, branch string) {
 	if err := s.store.SetHead(context.WithoutCancel(ctx), id, branch); err != nil {
-		s.log.ErrorContext(ctx, "HEAD no longer matches the default branch in the database",
+		s.log.ErrorContext(ctx, "HEAD no longer matches the default branch in the database; repair it with UpdateRepository setting default_branch to the same value",
 			slog.String("repository_id", id.String()), slog.String("default_branch", branch), slog.String("err", err.Error()))
 	}
 }

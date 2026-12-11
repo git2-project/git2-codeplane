@@ -83,6 +83,15 @@ func TestUpdateRepository(t *testing.T) {
 			t.Errorf("description = %q after clearing it", got.GetDescription())
 		}
 
+		// HEAD that no longer matches the row, as when restoreHead failed:
+		// saving the same default branch points it back, and changes nothing
+		// in the row.
+		gitOut(t, newGitClient(t), env.layout.RepoPath(uuid.MustParse(r.GetId())), "symbolic-ref", "HEAD", "refs/heads/main")
+		repaired := env.update(t, &gitv1.UpdateRepositoryRequest{Id: r.GetId(), DefaultBranch: proto.String("develop")})
+		if h := env.head(t, r.GetId()); h != "refs/heads/develop" || !proto.Equal(repaired, got) {
+			t.Errorf("after saving the same default branch: HEAD %s, repository %v; want refs/heads/develop and no change", h, repaired)
+		}
+
 		// Nothing set, or the same values: nothing changes, updated_at included.
 		for _, req := range []*gitv1.UpdateRepositoryRequest{
 			{Id: r.GetId()},

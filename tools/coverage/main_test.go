@@ -36,7 +36,12 @@ func TestParse(t *testing.T) {
 }
 
 func TestParseRejects(t *testing.T) {
-	for _, bad := range []string{"", "a.go:1.1,2.2 3 0\n", "mode: set\nnonsense\n", "mode: set\na.go:1.1,2.2 x 0\n"} {
+	for _, bad := range []string{
+		"", "a.go:1.1,2.2 3 0\n", "mode: set\nnonsense\n", "mode: set\na.go:1.1,2.2 x 0\n",
+		"mode: set\n   \n",                // only spaces: no fields at all
+		"mode: set\na.go 3 0\n",           // no position
+		"mode: set\na.go:1.1,2.2 3 0 9\n", // a field too many
+	} {
 		if _, err := parse(strings.NewReader(bad)); err == nil {
 			t.Errorf("parse(%q) error = nil", bad)
 		}

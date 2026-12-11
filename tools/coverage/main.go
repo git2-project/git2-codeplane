@@ -110,8 +110,11 @@ func parse(r io.Reader) (report, error) {
 			continue
 		}
 		fields := strings.Fields(line)
+		if len(fields) != 3 {
+			return report{}, fmt.Errorf("unexpected line in the profile: %q", line)
+		}
 		colon := strings.LastIndex(fields[0], ":")
-		if len(fields) != 3 || colon < 0 {
+		if colon < 0 {
 			return report{}, fmt.Errorf("unexpected line in the profile: %q", line)
 		}
 		n, err1 := strconv.Atoi(fields[1])

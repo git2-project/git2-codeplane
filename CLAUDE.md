@@ -43,10 +43,11 @@ git-svc/internal/
   db                    PostgreSQL pool (pooler-aware), schema check
   outbox                writes events into git_svc.outbox inside a transaction
   relay                 delivers pending outbox rows to EventSink subscribers (ADR 0014)
-  repo                  domain: validation, create/get/find/list/delete, push events, bundles and LFS objects for backups, SQL for repositories
+  repo                  domain: validation, create/get/find/list/update/delete, push events, bundles and LFS objects for backups, SQL for repositories
   server                gRPC handlers, interceptors, error to status mapping
   smarthttp             Git's smart HTTP (clone, fetch, push), the Git LFS batch API with downloads and uploads (ADR 0019), /healthz and /readyz (ADR 0012)
   testdb                test helper: the TEST_POSTGRES_DSN database with migrations/ applied
+tools/coverage          prints a coverage profile per package and fails under a minimum (make cover, CI)
 proto/git/v1/           the gRPC contract (source of truth)
 proto/events/v1/        EventSink: how events reach their consumers (source of truth)
 gen/go/                 generated code (make proto)
@@ -76,6 +77,7 @@ Until the shared DB has the `git_svc` schema (the migration must be merged in gi
 |---|---|
 | Run git-svc | `make run` |
 | All tests | `make tests` (`go test -count=1 ./...`) |
+| Coverage | `make cover`: per package and in total, of git-svc's packages; fails under 60% (NFR-29). CI runs it on every PR, with Postgres, and shows the table in the job summary |
 | One test | `go test ./git-svc/internal/gitcmd -run TestParseVersion` |
 | Build | `make build` (output in `bin/`) |
 | Lint | `make lint` (golangci-lint, `buf lint`, `buf format` check) |

@@ -69,5 +69,11 @@ jobs:
       # git-svc needs git 2.38 or newer (merge-tree --write-tree).
       - name: git version
         run: git version
-      - name: go test -race
-        run: go test -count=1 -race ./...
+      # Coverage of git-svc's packages only (gen/ excluded), with the
+      # Postgres tests, as `make cover` measures it.
+      - name: go test -race, with coverage
+        run: go test -count=1 -race -covermode=atomic -coverpkg=./git-svc/... -coverprofile=coverage.out ./...
+      # Prints each package and the total in the job summary; fails under
+      # 60% (NFR-29).
+      - name: coverage at least 60%
+        run: go run ./tools/coverage -min 60 coverage.out

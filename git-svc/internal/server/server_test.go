@@ -145,7 +145,7 @@ func serve(t *testing.T, srv *Server) *grpc.ClientConn {
 
 func TestLogStream(t *testing.T) {
 	var logs bytes.Buffer
-	interceptor := logStream(slog.New(slog.NewJSONHandler(&logs, nil)))
+	interceptor := logStream(slog.New(slog.NewJSONHandler(&logs, nil)), "main")
 	info := &grpc.StreamServerInfo{FullMethod: "/git.v1.BundleService/RestoreBundle", IsClientStream: true}
 
 	err := interceptor(nil, &fakeStream{ctx: t.Context()}, info, func(any, grpc.ServerStream) error {

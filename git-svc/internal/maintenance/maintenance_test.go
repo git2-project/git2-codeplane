@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // These tests run real git on bare repositories that storage creates, as
@@ -26,9 +28,16 @@ func TestPassRepacksPastTheThreshold(t *testing.T) {
 	e.git(t, busy, "config", "gc.autoPackLimit", "2")
 	quiet := e.newRepo(t, 2) // git's default limit is 50 packs
 
+	ok := testutil.ToFloat64(telemetry.MaintenanceRepositories.WithLabelValues("ok"))
 	res := e.job.Pass(t.Context())
 	if res != (PassResult{Repositories: 2}) {
 		t.Errorf("Pass() = %+v, want 2 repositories and no failure", res)
+	}
+	if got := testutil.ToFloat64(telemetry.MaintenanceRepositories.WithLabelValues("ok")) - ok; got != 2 {
+		t.Errorf("gitsvc_maintenance_repositories_total{result=ok} rose by %v, want 2", got)
+	}
+	if testutil.ToFloat64(telemetry.MaintenanceLastPass) == 0 {
+		t.Error("gitsvc_maintenance_last_pass_timestamp_seconds not set")
 	}
 	if got := e.packs(t, busy); got != 1 {
 		t.Errorf("repository past the threshold has %d packs after a pass, want 1", got)

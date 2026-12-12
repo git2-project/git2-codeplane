@@ -10,35 +10,41 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // errInternal is the only message clients see for unexpected failures.
 var errInternal = status.Error(codes.Internal, "internal error")
 
-// logUnary logs one line per RPC. Health checks are logged at debug level
-// because probes call them every few seconds.
-func logUnary(log *slog.Logger) grpc.UnaryServerInterceptor {
+// logUnary logs one line per RPC and counts it in the metrics of server
+// ("main" or "backup"). Health checks are logged at debug level because
+// probes call them every few seconds.
+func logUnary(log *slog.Logger, server string) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		start := time.Now()
 		resp, err := handler(ctx, req)
-		logRPC(ctx, log, info.FullMethod, start, err)
+		logRPC(ctx, log, server, info.FullMethod, start, err)
 		return resp, err
 	}
 }
 
 // logStream is logUnary for streaming RPCs: one line when the stream ends.
-func logStream(log *slog.Logger) grpc.StreamServerInterceptor {
+func logStream(log *slog.Logger, server string) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		start := time.Now()
 		err := handler(srv, ss)
-		logRPC(ss.Context(), log, info.FullMethod, start, err)
+		logRPC(ss.Context(), log, server, info.FullMethod, start, err)
 		return err
 	}
 }
 
-// logRPC writes the log line of one finished RPC.
-func logRPC(ctx context.Context, log *slog.Logger, method string, start time.Time, err error) {
+// logRPC writes the log line of one finished RPC and counts it.
+func logRPC(ctx context.Context, log *slog.Logger, server, method string, start time.Time, err error) {
 	code := status.Code(err)
+	took := time.Since(start)
+	telemetry.GRPCRequests.WithLabelValues(server, method, code.String()).Inc()
+	telemetry.GRPCDuration.WithLabelValues(server, method).Observe(took.Seconds())
 	level := slog.LevelInfo
 	switch {
 	case isServerFault(code):
@@ -49,7 +55,7 @@ func logRPC(ctx context.Context, log *slog.Logger, method string, start time.Tim
 	attrs := []slog.Attr{
 		slog.String("method", method),
 		slog.String("code", code.String()),
-		slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+		slog.Float64("duration_ms", float64(took.Microseconds())/1000),
 	}
 	if err != nil {
 		attrs = append(attrs, slog.String("err", err.Error()))

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // Defaults of the Pruner (ADR 0014). The retention comes from the caller:
@@ -72,13 +74,16 @@ func (p *Pruner) Run(ctx context.Context) {
 		}
 		start := time.Now()
 		deleted, err := p.Prune(ctx)
+		telemetry.OutboxPruned.Add(float64(deleted))
 		switch {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
+			telemetry.OutboxPruneFailures.Inc()
 			p.log.ErrorContext(ctx, "outbox prune failed; trying again later",
 				slog.Int("deleted", deleted), slog.String("err", err.Error()))
 		case deleted > 0:
+			telemetry.OutboxPruneLastSuccess.SetToCurrentTime()
 			p.log.InfoContext(ctx, "outbox pruned",
 				slog.Int("deleted", deleted), slog.Duration("retention", p.retention), slog.Duration("duration", time.Since(start)))
 		}

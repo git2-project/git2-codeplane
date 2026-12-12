@@ -8,6 +8,7 @@
 //	POST /<id>.git/git-receive-pack                    push
 //	GET  /healthz                                      the process is up
 //	GET  /readyz                                       the database is reachable
+//	GET  /metrics                                      Prometheus metrics (ADR 0020)
 //
 // The protocol is git's own: every Git request runs git upload-pack or git
 // receive-pack with --stateless-rpc and streams the request and the
@@ -25,13 +26,22 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // HeaderUserID carries the ID of the signed-in user. The gateway sets it
@@ -164,10 +174,12 @@ func New(opts Options) (*Server, error) {
 	}
 
 	s := &Server{opts: opts, mux: http.NewServeMux(), gitSlots: make(chan struct{}, opts.MaxGitOperations)}
+	telemetry.GitOperationsLimit.Set(float64(opts.MaxGitOperations))
 	s.pushCtx, s.cancelPushes = context.WithCancel(context.Background())
 
 	s.mux.HandleFunc("GET /healthz", s.healthz)
 	s.mux.HandleFunc("GET /readyz", s.readyz)
+	s.mux.Handle("GET /metrics", promhttp.HandlerFor(telemetry.Registry, promhttp.HandlerOpts{}))
 	s.mux.HandleFunc("GET /{repo}/info/refs", s.infoRefs)
 	s.mux.HandleFunc("POST /{repo}/"+serviceUploadPack, s.rpc(serviceUploadPack))
 	s.mux.HandleFunc("POST /{repo}/"+serviceReceivePack, s.rpc(serviceReceivePack))
@@ -200,9 +212,17 @@ func (s *Server) Shutdown(ctx context.Context) {
 	s.cancelPushes()
 }
 
-// ServeHTTP routes a request and writes one log line for it.
+// ServeHTTP routes a request, writes one log line for it, counts it in the
+// metrics and, while tracing is on, records it as a span: a child of the
+// gateway's traceparent, if it sent one.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
+	ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+	ctx, span := telemetry.Tracer().Start(ctx, r.Method, trace.WithSpanKind(trace.SpanKindServer),
+		trace.WithAttributes(attribute.String("http.request.method", r.Method)))
+	defer span.End()
+	r = r.WithContext(ctx)
+
 	rec := &recorder{ResponseWriter: w, rc: http.NewResponseController(w), stallTimeout: s.opts.StallTimeout}
 	body := &countingBody{ReadCloser: r.Body}
 	r.Body = body
@@ -217,9 +237,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if status == 0 {
 		status = http.StatusOK // the handler wrote nothing
 	}
+	took := time.Since(start)
+	s.observe(r, span, status, body.n, rec.written, took)
 	level := slog.LevelInfo
 	switch {
-	case r.URL.Path == "/healthz" || r.URL.Path == "/readyz":
+	case r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/metrics":
 		// Probes call them every few seconds.
 		level = slog.LevelDebug
 		if status >= http.StatusInternalServerError {
@@ -234,7 +256,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		slog.Int("status", status),
 		slog.Int64("bytes_in", body.n),
 		slog.Int64("bytes_out", rec.written),
-		slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+		slog.Float64("duration_ms", float64(took.Microseconds())/1000),
 	}
 	if v := r.URL.Query().Get("service"); v != "" {
 		attrs = append(attrs, slog.String("service", v))
@@ -249,6 +271,35 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		attrs = append(attrs, slog.String("err", rec.err.Error()))
 	}
 	s.opts.Log.LogAttrs(r.Context(), level, "http request", attrs...)
+}
+
+// observe counts a finished request and completes its span. The route is
+// the mux pattern that matched, such as "POST /{repo}/git-receive-pack", so
+// the label never holds a repository ID; "none" when nothing matched.
+func (s *Server) observe(r *http.Request, span trace.Span, status int, in, out int64, took time.Duration) {
+	route := r.Pattern
+	if route == "" {
+		route = "none"
+	}
+	telemetry.HTTPRequests.WithLabelValues(route, strconv.Itoa(status)).Inc()
+	telemetry.HTTPDuration.WithLabelValues(route).Observe(took.Seconds())
+	telemetry.HTTPBytesReceived.WithLabelValues(route).Add(float64(in))
+	telemetry.HTTPBytesSent.WithLabelValues(route).Add(float64(out))
+
+	span.SetName(route)
+	span.SetAttributes(
+		attribute.String("http.route", route),
+		attribute.Int("http.response.status_code", status),
+	)
+	// Repository IDs may go into spans, never into metric labels.
+	if name, ok := strings.CutSuffix(r.PathValue("repo"), ".git"); ok {
+		if id, err := repo.ParseID("id", name); err == nil {
+			span.SetAttributes(attribute.String("git2.repository_id", id.String()))
+		}
+	}
+	if status >= http.StatusInternalServerError {
+		span.SetStatus(codes.Error, http.StatusText(status))
+	}
 }
 
 // healthz reports that the process is up.

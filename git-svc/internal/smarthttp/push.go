@@ -17,6 +17,7 @@ import (
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // envPushedRefs names the file that the post-receive hook writes the
@@ -155,6 +156,7 @@ func (s *Server) recordPush(r *http.Request, id, pusher uuid.UUID, refsFile stri
 	case err != nil:
 		// The refs are updated, but consumers such as ci-svc will not hear
 		// about this push.
+		telemetry.PushEventsLost.Inc()
 		log.ErrorContext(ctx, "push not recorded: RepositoryPushed is lost",
 			slog.Int("ref_updates", len(updates)), slog.String("err", err.Error()))
 	}

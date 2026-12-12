@@ -96,3 +96,20 @@ func (s *PGStore) DeletePublished(ctx context.Context, cutoff time.Time, afterID
 	}
 	return len(ids), last, nil
 }
+
+// pendingStatsSQL counts the unpublished rows and finds the oldest one's
+// age, on the database's clock. The partial index outbox_unpublished_idx
+// keeps it to the pending rows.
+const pendingStatsSQL = `
+SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8
+FROM git_svc.outbox
+WHERE published_at IS NULL`
+
+// PendingStats implements StatsStore.
+func (s *PGStore) PendingStats(ctx context.Context) (PendingStats, error) {
+	var st PendingStats
+	if err := s.pool.QueryRow(ctx, pendingStatsSQL).Scan(&st.Count, &st.OldestAgeSeconds); err != nil {
+		return PendingStats{}, fmt.Errorf("count pending events: %w", err)
+	}
+	return st, nil
+}

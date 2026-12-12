@@ -1,7 +1,9 @@
 package browse
 
 import (
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -339,5 +341,36 @@ func TestListTagsMessageOfNameThatIsNotUTF8(t *testing.T) {
 		if tag.Message != "odd" || tag.Commit == nil || tag.Commit.SHA != s.c1 {
 			t.Errorf("%q = message %q, commit %v; want odd at %s", tag.Name, tag.Message, tag.Commit, s.c1)
 		}
+	}
+}
+
+// ListBranches marks the branches that a rule names, by their exact name. A
+// rule may name a branch that does not exist.
+func TestListBranchesMarksProtected(t *testing.T) {
+	e := newEnv(t)
+	s := newSample(t, e)
+	for _, b := range []string{"feature", "mainline"} {
+		s.w.git(t, 0, "", "branch", b, s.c1)
+	}
+	s.w.push(t, "refs/heads/feature", "refs/heads/mainline")
+	e.repos.protect(s.id, "main", "feature", "gone")
+
+	page, err := e.svc.ListBranches(t.Context(), s.id, "", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, b := range page.Branches {
+		got[b.Name] = b.Protected
+	}
+	if want := map[string]bool{"main": true, "feature": true, "mainline": false}; !maps.Equal(got, want) {
+		t.Errorf("protected = %v, want %v", got, want)
+	}
+
+	e.repos.mu.Lock()
+	e.repos.rulesErr = errors.New("database down")
+	e.repos.mu.Unlock()
+	if _, err := e.svc.ListBranches(t.Context(), s.id, "", 0, ""); err == nil {
+		t.Error("ListBranches with unreadable rules: error = nil, want the failure")
 	}
 }

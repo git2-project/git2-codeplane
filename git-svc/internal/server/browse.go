@@ -42,7 +42,7 @@ func (s *refServer) ListBranches(ctx context.Context, req *gitv1.ListBranchesReq
 		NextPageToken: page.NextPageToken,
 	}
 	for _, b := range page.Branches {
-		resp.Branches = append(resp.Branches, &gitv1.Branch{Name: b.Name, Commit: commitToProto(b.Commit), IsDefault: b.Default})
+		resp.Branches = append(resp.Branches, &gitv1.Branch{Name: b.Name, Commit: commitToProto(b.Commit), IsDefault: b.Default, Protected: b.Protected})
 	}
 	return resp, nil
 }

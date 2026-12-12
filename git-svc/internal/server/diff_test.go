@@ -32,10 +32,49 @@ import (
 // branchRepo is the one live repository of these tests, and keeps the
 // events of its merges.
 type branchRepo struct {
-	id     uuid.UUID
-	mu     sync.Mutex
-	pushes []repo.Push
+	id        uuid.UUID
+	mu        sync.Mutex
+	pushes    []repo.Push
+	protected []string // protected branches
+	rulesErr  error
 }
+
+func (b *branchRepo) ListBranchProtections(_ context.Context, id uuid.UUID) ([]repo.BranchProtection, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.rulesErr != nil {
+		return nil, b.rulesErr
+	}
+	if id != b.id {
+		return nil, repo.ErrNotFound
+	}
+	rules := make([]repo.BranchProtection, 0, len(b.protected))
+	for _, name := range b.protected {
+		rules = append(rules, repo.BranchProtection{Branch: name, PushAccess: repo.PushNobody, MergeAccess: repo.MergeMaintain})
+	}
+	return rules, nil
+}
+
+func (b *branchRepo) GetBranchProtection(ctx context.Context, id uuid.UUID, branch string) (repo.BranchProtection, error) {
+	rules, err := b.ListBranchProtections(ctx, id)
+	if err != nil {
+		return repo.BranchProtection{}, err
+	}
+	for _, p := range rules {
+		if p.Branch == branch {
+			return p, nil
+		}
+	}
+	return repo.BranchProtection{}, repo.ErrProtectionNotFound
+}
+
+func (b *branchRepo) protect(branch string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.protected = append(b.protected, branch)
+}
+
+func (b *branchRepo) setRulesErr(err error) { b.mu.Lock(); b.rulesErr = err; b.mu.Unlock() }
 
 func (b *branchRepo) Get(_ context.Context, id uuid.UUID) (repo.Repository, error) {
 	if id != b.id {

@@ -49,10 +49,14 @@ const (
 // large repository.
 const gitTimeout = 2 * time.Minute
 
-// Repositories finds live repositories and records the event of a merge.
+// Repositories finds live repositories and the rules of their protected
+// branches, and records the event of a merge.
 type Repositories interface {
 	// Get returns repo.ErrNotFound for an unknown or deleted repository.
 	Get(ctx context.Context, id uuid.UUID) (repo.Repository, error)
+	// GetBranchProtection returns repo.ErrProtectionNotFound for a branch
+	// that is not protected.
+	GetBranchProtection(ctx context.Context, id uuid.UUID, branch string) (repo.BranchProtection, error)
 	// RecordPush writes the RepositoryPushed event of a ref update.
 	RecordPush(ctx context.Context, p repo.Push) error
 }

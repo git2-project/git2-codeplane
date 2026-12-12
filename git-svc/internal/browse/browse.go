@@ -66,10 +66,14 @@ const streamTimeout = 10 * time.Minute
 // which GetTree leaves out when it takes longer.
 const defaultLastCommitTimeout = 10 * time.Second
 
-// Repositories finds live repositories.
+// Repositories finds live repositories and the rules of their protected
+// branches.
 type Repositories interface {
 	// Get returns repo.ErrNotFound for an unknown or deleted repository.
 	Get(ctx context.Context, id uuid.UUID) (repo.Repository, error)
+	// ListBranchProtections returns the rules of the repository's
+	// protected branches, which ListBranches marks.
+	ListBranchProtections(ctx context.Context, id uuid.UUID) ([]repo.BranchProtection, error)
 }
 
 // Service reads repositories.

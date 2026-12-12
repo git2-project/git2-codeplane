@@ -111,6 +111,52 @@ func TestDeletedRepositoryIsNotServed(t *testing.T) {
 	}
 }
 
+// A rule saved with repo.Service applies to the next push, through the
+// pre-receive hook: the push is refused, the branch stays where it was and
+// no event is written.
+func TestPushToProtectedBranchWithRulesInPostgres(t *testing.T) {
+	for _, mode := range testdb.Modes {
+		t.Run(string(mode), func(t *testing.T) {
+			env, svc, pool := newDBEnv(t, mode)
+			r, err := svc.Create(t.Context(), repo.CreateParams{OwnerID: newOwner(t, pool), Name: "payments"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			work := env.clone(t, r.ID)
+			first := env.commit(t, work, "a.txt", "1\n")
+			env.gitOK(t, work, "-c", env.userHeader(), "push", "--quiet", "origin", "HEAD:refs/heads/main")
+
+			if _, _, err := svc.SetBranchProtection(t.Context(), r.ID, repo.BranchProtection{
+				Branch: "main", PushAccess: repo.PushMaintain, MergeAccess: repo.MergeMaintain,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			env.commit(t, work, "a.txt", "2\n")
+			err2 := env.gitFails(t, work, "-c", env.userHeader(), "-c", "http.extraHeader="+HeaderRepoRole+": write",
+				"push", "--quiet", "origin", "HEAD:refs/heads/main")
+			if !strings.Contains(err2.Stderr, "git2: main is protected: you may not push to it directly") {
+				t.Errorf("push stderr = %q, want the rule's refusal", err2.Stderr)
+			}
+			if got := env.gitOK(t, env.layout.RepoPath(r.ID), "rev-parse", "refs/heads/main"); got != first {
+				t.Errorf("main = %s after a refused push, want %s", got, first)
+			}
+			var n int
+			if err := pool.QueryRow(t.Context(), `
+SELECT count(*) FROM git_svc.outbox
+WHERE aggregate_id = $1 AND event_type = 'git.v1.RepositoryPushed'`, r.ID).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n != 1 {
+				t.Errorf("%d RepositoryPushed events, want 1 (the first push only)", n)
+			}
+
+			// "maintain" may push.
+			env.gitOK(t, work, "-c", env.userHeader(), "-c", "http.extraHeader="+HeaderRepoRole+": maintain",
+				"push", "--quiet", "origin", "HEAD:refs/heads/main")
+		})
+	}
+}
+
 // newDBEnv is a testEnv whose repositories and pushes go through
 // repo.Service and PostgreSQL.
 func newDBEnv(t *testing.T, mode testdb.Mode) (*testEnv, *repo.Service, *pgxpool.Pool) {
@@ -119,7 +165,7 @@ func newDBEnv(t *testing.T, mode testdb.Mode) (*testEnv, *repo.Service, *pgxpool
 	var svc *repo.Service
 	env := newTestEnv(t, func(o *Options) {
 		svc = repo.NewService(pool, storage.NewStore(o.Layout, o.Git), o.Log)
-		o.Repos, o.Pushes = svc, svc
+		o.Repos, o.Pushes, o.Rules = svc, svc, svc
 	})
 	return env, svc, pool
 }

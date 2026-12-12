@@ -40,6 +40,9 @@
 //     commits and changes.
 //   - OperationService (operation.proto): checking and doing merges
 //     (merge commit, squash, fast-forward), and deleting branches.
+//   - BranchProtectionService (branch_protection.proto): the rules of
+//     protected branches, which git-svc applies to pushes and dash-api to
+//     merges.
 //
 // Branches are created, and tags created and deleted, only through git
 // push; no RPC does it (git2-codeplane#26).

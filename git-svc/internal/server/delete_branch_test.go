@@ -1,12 +1,14 @@
 package server
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
@@ -89,6 +91,39 @@ func TestDeleteBranchRPCErrors(t *testing.T) {
 	})
 	wantCode(t, "DeleteBranch in an unknown repository", err, codes.NotFound)
 
+	if !slices.Equal(f.branchNames(t), before) || f.repo.events() != 0 {
+		t.Error("a refused deletion changed a branch or wrote an event")
+	}
+}
+
+// DeleteBranch refuses a protected branch with FAILED_PRECONDITION, and
+// answers UNAVAILABLE when the rules cannot be read; ListBranches marks the
+// protected branch.
+func TestDeleteProtectedBranchRPC(t *testing.T) {
+	f := newBranchFixture(t)
+	before := f.branchNames(t)
+	f.repo.protect("feature")
+
+	err := f.deleteBranch(t, "feature", f.feat)
+	wantCode(t, "DeleteBranch of a protected branch", err, codes.FailedPrecondition)
+	if st, _ := status.FromError(err); st.Message() != "the branch is protected and cannot be deleted" {
+		t.Errorf("message = %q, want it to say the branch is protected", st.Message())
+	}
+
+	resp, err := f.refs.ListBranches(t.Context(), &gitv1.ListBranchesRequest{RepositoryId: f.repo.id.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range resp.GetBranches() {
+		if b.GetProtected() != (b.GetName() == "feature") {
+			t.Errorf("branch %s: protected = %v", b.GetName(), b.GetProtected())
+		}
+	}
+
+	f.repo.setRulesErr(errors.New("database down"))
+	wantCode(t, "DeleteBranch with unreadable rules", f.deleteBranch(t, "conflict", f.confl), codes.Unavailable)
+
+	f.repo.setRulesErr(nil)
 	if !slices.Equal(f.branchNames(t), before) || f.repo.events() != 0 {
 		t.Error("a refused deletion changed a branch or wrote an event")
 	}

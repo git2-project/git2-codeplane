@@ -21,7 +21,7 @@
 - **Git LFS**: large file storage, with objects kept in the instance bucket.
 - **Push events**: every push that changes refs records `git.v1.RepositoryPushed`, and a relay delivers it to the services that subscribed, such as ci-svc, which starts the pipelines.
 - **Source for CI jobs**: a commit's files as a tar archive, which ci-svc hands to its runners.
-- **Branch protection**: a pre-receive hook that refuses pushes to protected branches.
+- **Branch protection**: one rule per protected branch (who may push, who may merge, required approvals), and a pre-receive hook that refuses deletions, force-pushes and pushes the rule does not allow.
 - **Diff and merge**: the engine behind merge requests in Dash.
 - **Backups**: every repository as a Git bundle for backup-svc, and back in on restore.
 

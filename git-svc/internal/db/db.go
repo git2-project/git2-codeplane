@@ -25,7 +25,7 @@ import (
 const Schema = "git_svc"
 
 // requiredTables are the tables git-svc reads and writes.
-var requiredTables = []string{Schema + ".repositories", Schema + ".outbox"}
+var requiredTables = []string{Schema + ".repositories", Schema + ".outbox", Schema + ".protected_branches"}
 
 // pingTimeout bounds the first connection attempt at startup.
 const pingTimeout = 5 * time.Second

@@ -23,6 +23,7 @@ the right month folder and add a line at the top of that month's table below.
 
 | Date | What changed | Affects | Tag |
 |---|---|---|---|
+| [11 Dec](2026/12/11_12.md) | Protected branches (#25): new `BranchProtectionService` (one rule per branch: push access, merge access, required approvals), `Branch.protected` in `ListBranches`, `DeleteBranch` refuses protected branches. git-svc refuses deletions, force-pushes and pushes below the rule's level in a `pre-receive` hook; the gateway must send the pusher's level in `X-Git2-Repo-Role`. Needs migration 017 before deploy. Dash: settings routes and the merge check. | Dash, Deploy | 🟠 Action |
 | [11 Dec](2026/12/11_12.md) | `RepositoryService.UpdateRepository` changes the default branch (and `HEAD` with it) and the description; unset fields stay as they are. In a repository with branches the new default branch must exist (`FAILED_PRECONDITION`). No event. Dash: `PATCH /api/repos/{owner}/{repo}`. | Dash | 🟢 New |
 | [4 Dec](2026/12/04_12.md) | `GetTree` and the file lists of `GetCommit` and `CompareRefs` read git's output as it comes and keep only what the answer needs: a directory or commit with 200,000 entries costs a few MiB, not hundreds. Same answers. Commit messages are still unbounded. | Dash | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | git-svc deletes delivered events from `git_svc.outbox` after `GIT2_GITSVC_OUTBOX_RETENTION` (7 days by default); pending events are never deleted. No migration. | Deploy, CI | 🟢 New |

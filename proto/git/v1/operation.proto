@@ -85,8 +85,9 @@ service OperationService {
   //
   // git-svc does not decide who may delete a branch: dash-api checks that
   // the user may write to the repository first. git-svc never deletes the
-  // repository's default branch. Once branch protection exists
-  // (git2-codeplane#25), it will not delete a protected branch either.
+  // repository's default branch, nor a protected branch
+  // (branch_protection.proto). If it cannot read the branch's rule, it
+  // answers UNAVAILABLE and deletes nothing.
   //
   // Safety: the branch must still point to expected_sha, the commit the
   // user saw. git-svc deletes the branch only from that commit, so commits
@@ -99,14 +100,17 @@ service OperationService {
   // git-svc logs a failed write.
   //
   // Retrying: if a call ends without an answer (for example
-  // DEADLINE_EXCEEDED or UNAVAILABLE), the branch may be gone. Calling again
-  // with the same request then answers NOT_FOUND.
+  // DEADLINE_EXCEEDED, or UNAVAILABLE from the network), the branch may be
+  // gone. Calling again with the same request then answers NOT_FOUND.
   //
   // Errors:
   //   - INVALID_ARGUMENT: repository_id or user_id is not a UUID, name is
   //     not a valid branch name, or expected_sha is not a full SHA.
   //   - NOT_FOUND: the repository or the branch does not exist.
-  //   - FAILED_PRECONDITION: the branch is the repository's default branch.
+  //   - FAILED_PRECONDITION: the branch is the repository's default branch,
+  //     or it is protected. The message tells them apart.
+  //   - UNAVAILABLE: git-svc could not read the branch's rule. Nothing
+  //     changed; try again later.
   //   - ABORTED: nothing changed, for one of two reasons:
   //     - the branch no longer points to expected_sha. Read the branch
   //       again and let the user decide again.

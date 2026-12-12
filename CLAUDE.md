@@ -37,13 +37,14 @@ git-svc/internal/
   browse                reads branches, tags, directories, files and commits with diffs (ADR 0013); archives a commit for CI jobs (ADR 0016); compares two refs for merge requests (ADR 0017)
   config                env parsing and validation
   gitcmd                the only place that executes git
+  hook                  git-svc's pre-receive hook (`git-svc hook pre-receive`): refuses pushes that break the rules of protected branches (ADR 0018)
   maintenance           repacks repositories outside requests: git gc --auto in each, every hour (ADR 0012)
   merge                 checks and does merges for merge requests, and deletes branches: merge-tree, commit-tree, update-ref; records each as a push (ADR 0017)
   storage               on-disk layout; create, trash and remove bare repositories; bundle and restore them
   db                    PostgreSQL pool (pooler-aware), schema check
   outbox                writes events into git_svc.outbox inside a transaction
   relay                 delivers pending outbox rows to EventSink subscribers (ADR 0014)
-  repo                  domain: validation, create/get/find/list/update/delete, push events, bundles for backups, SQL for repositories
+  repo                  domain: validation, create/get/find/list/update/delete, push events, bundles for backups, rules of protected branches, SQL for repositories
   server                gRPC handlers, interceptors, error to status mapping
   smarthttp             Git's smart HTTP (clone, fetch, push), /healthz and /readyz (ADR 0012)
   testdb                test helper: the TEST_POSTGRES_DSN database with migrations/ applied
@@ -57,7 +58,7 @@ docs/version_notes/     one note per change other lanes must know about; overvie
 env.example             template for .env
 ```
 
-A request flows `server → repo → (storage, db, outbox)`. `repo` knows nothing about gRPC; `server` knows no business rules. BundleService (backups, ADR 0015) takes the same path: `repo` checks the row, `storage` runs `git bundle` and the restore. Reads of repository content (RefService, CommitService, DiffService) flow `server → browse`, which asks `repo` only whether the repository is live. Merges and branch deletions (OperationService) flow `server → merge`, which asks `repo` whether the repository is live and records each one with `repo`, as a push. Git clients take the other door: `smarthttp` runs `git upload-pack` / `git receive-pack` itself and calls `repo` only to look the repository up and to record a push.
+A request flows `server → repo → (storage, db, outbox)`. `repo` knows nothing about gRPC; `server` knows no business rules. BundleService (backups, ADR 0015) takes the same path: `repo` checks the row, `storage` runs `git bundle` and the restore. Reads of repository content (RefService, CommitService, DiffService) flow `server → browse`, which asks `repo` only whether the repository is live. Merges and branch deletions (OperationService) flow `server → merge`, which asks `repo` whether the repository is live and records each one with `repo`, as a push. Git clients take the other door: `smarthttp` runs `git upload-pack` / `git receive-pack` itself and calls `repo` only to look the repository up, to read the rules of protected branches before a push, and to record a push. The rules reach git's `pre-receive` hook as a file; the hook is the git-svc binary itself (package `hook`, ADR 0018). BranchProtectionService flows `server → repo`.
 
 ## Development
 
@@ -100,6 +101,8 @@ git clone http://localhost:9080/<repo-id>.git
 git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" push origin HEAD:refs/heads/main
 ```
 
+A push without `X-Git2-Repo-Role` counts as `write`; add `-c http.extraHeader="X-Git2-Repo-Role: maintain"` (a second `-c`) to push as `maintain` to a protected branch. The hook runs the binary that started git-svc (with `make run`, the one `go run` built in a temp dir), so that binary must stay where it is while git-svc runs.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `POSTGRES_DSN` | required | PostgreSQL connection string, same name as in git2 (never log it) |
@@ -130,7 +133,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
 - **Errors.**
   - Wrap with context: `fmt.Errorf("create repository: %w", err)`.
   - Domain errors are sentinels, checked with `errors.Is` and `errors.As`.
-  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE`), `UNAVAILABLE` (too busy, try again: `GetArchive`'s limit) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
+  - Clients only see `INVALID_ARGUMENT`, `NOT_FOUND`, `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED`, `RESOURCE_EXHAUSTED` (a restore over `GIT2_GITSVC_MAX_RESTORE_SIZE`), `UNAVAILABLE` (try again: `GetArchive`'s limit, or `DeleteBranch` when the branch's rule could not be read) or a generic `INTERNAL`. Never return paths, SQL or git stderr to a client; log them instead.
   - A database fault is `INTERNAL` or `UNAVAILABLE`, never `UNAUTHENTICATED`.
 - **SQL.**
   - Schema-qualify every table (`git_svc.repositories`); never rely on `search_path`.
@@ -142,6 +145,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
 - **Tests.**
   - Table tests for pure logic. Use real git, not mocks, for anything touching repositories.
   - Postgres tests live in `*_integration_test.go` files and skip unless `TEST_POSTGRES_DSN` is set. They get their pool from `testdb.Open`, which applies `migrations/`, and delete their own rows (ADR 0011).
+  - Tests that start a `smarthttp.Server` run the test binary as the push hook, so their package needs the `TestMain` that `smarthttp` and `cmd/git-svc` have.
   - Postgres tests run once per pgx mode (`testdb.Modes`: direct and pooler), because some bugs only show behind a transaction pooler.
   - Tests that need Docker carry `//go:build integration`.
 - **Commits.** Conventional commits (`feat(storage): ...`, `fix: ...`, `docs: ...`), small and focused.

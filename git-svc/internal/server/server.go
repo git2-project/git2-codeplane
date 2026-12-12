@@ -26,6 +26,7 @@ var mainServices = []string{
 	gitv1.CommitService_ServiceDesc.ServiceName,
 	gitv1.DiffService_ServiceDesc.ServiceName,
 	gitv1.OperationService_ServiceDesc.ServiceName,
+	gitv1.BranchProtectionService_ServiceDesc.ServiceName,
 }
 
 // backupServices are the gRPC services of the backup port, which only
@@ -48,8 +49,9 @@ type Server struct {
 }
 
 // New builds the main gRPC server with its interceptors: RepositoryService
-// backed by repos, RefService, CommitService and DiffService backed by
-// reader, OperationService backed by merger, and the health service.
+// and BranchProtectionService backed by repos, RefService, CommitService and
+// DiffService backed by reader, OperationService backed by merger, and the
+// health service.
 // BundleService is not on it: see NewBackup. Health reports NOT_SERVING
 // until Serve is called.
 func New(log *slog.Logger, repos *repo.Service, reader *browse.Service, merger *merge.Service, opts Options) *Server {
@@ -59,6 +61,7 @@ func New(log *slog.Logger, repos *repo.Service, reader *browse.Service, merger *
 	gitv1.RegisterCommitServiceServer(s.grpc, &commitServer{reader: reader, log: log})
 	gitv1.RegisterDiffServiceServer(s.grpc, &diffServer{reader: reader, log: log})
 	gitv1.RegisterOperationServiceServer(s.grpc, &operationServer{merger: merger, log: log})
+	gitv1.RegisterBranchProtectionServiceServer(s.grpc, &protectionServer{repos: repos, log: log})
 	return s
 }
 

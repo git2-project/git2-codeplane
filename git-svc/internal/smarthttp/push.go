@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/hook"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
@@ -40,19 +41,40 @@ const hookPerm = 0o750
 // recordTimeout bounds writing the event of a push.
 const recordTimeout = 30 * time.Second
 
-// hookCheckTimeout bounds the startup run of the hook.
-const hookCheckTimeout = 10 * time.Second
+// hookCheckTimeout bounds the startup run of each hook. The pre-receive
+// hook starts the git-svc binary, which can be slow on a loaded machine.
+const hookCheckTimeout = 30 * time.Second
+
+// preReceiveHook is git-svc's pre-receive hook: it runs git-svc itself,
+// which refuses pushes that break the rules of protected branches
+// (ADR 0018). %s is the quoted path of the git-svc binary.
+const preReceiveHook = `#!/bin/sh
+# Installed by git-svc and rewritten at every start: do not edit.
+# Refuses pushes that break the rules of protected branches; git-svc names
+# the rules of each push in GIT2_BRANCH_RULES. If the binary is missing,
+# exec fails and git refuses the push.
+exec %s hook pre-receive
+`
 
 // installHooks writes git-svc's hooks into dir, replacing older versions.
-// The file is written under a name of its own and renamed over the hook, so a
-// push never runs a half-written hook, even if two git-svc processes start on
-// one storage root at the same moment. Git ignores the temporary name if a
-// crash leaves the file behind.
-func installHooks(dir string) error {
+// exe is the git-svc binary that the pre-receive hook runs. Each file is
+// written under a name of its own and renamed over the hook, so a push never
+// runs a half-written hook, even if two git-svc processes start on one
+// storage root at the same moment. Git ignores the temporary name if a crash
+// leaves the file behind.
+func installHooks(dir, exe string) error {
 	if err := writeHook(dir, "post-receive", postReceiveHook); err != nil {
 		return fmt.Errorf("install post-receive hook: %w", err)
 	}
+	if err := writeHook(dir, hook.PreReceive, fmt.Sprintf(preReceiveHook, shellQuote(filepath.ToSlash(exe)))); err != nil {
+		return fmt.Errorf("install pre-receive hook: %w", err)
+	}
 	return nil
+}
+
+// shellQuote quotes s for sh as one word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func writeHook(dir, name, content string) (err error) {
@@ -80,27 +102,38 @@ func writeHook(dir, name, content string) (err error) {
 	return os.Rename(tmp, filepath.Join(dir, name))
 }
 
-// checkHooks runs the installed hook once, without GIT2_PUSHED_REFS, so it
-// exits at once. Git skips a hook it cannot execute and still accepts the
-// push: on a storage root mounted noexec, every push would go unrecorded
-// and nothing would say why. Failing here makes that a startup error.
+// checkHooks runs both installed hooks once, so that they exit at once:
+// post-receive without GIT2_PUSHED_REFS, pre-receive with an empty rules
+// file and no updates. Git skips a hook it cannot execute and still accepts
+// the push: on a storage root mounted noexec, every push would go unrecorded
+// and unchecked, and nothing would say why. Failing here makes that a
+// startup error, and so does a pre-receive hook that cannot start git-svc.
 //
 // On Windows there is no noexec, and git runs hooks through its own sh,
 // so the check is skipped.
-func checkHooks(dir string) error {
+func checkHooks(dir, tmpDir string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), hookCheckTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, filepath.Join(dir, "post-receive")) //nolint:gosec // G204: git-svc's own hook.
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if msg := strings.TrimSpace(string(out)); msg != "" {
-			err = fmt.Errorf("%w: %s", err, msg)
+	rules, err := os.CreateTemp(tmpDir, "hook-check-*.rules")
+	if err != nil {
+		return fmt.Errorf("check the hooks: %w", err)
+	}
+	_ = rules.Close()
+	defer func() { _ = os.Remove(rules.Name()) }()
+
+	for _, name := range []string{"post-receive", hook.PreReceive} {
+		cmd := exec.CommandContext(ctx, filepath.Join(dir, name)) //nolint:gosec // G204: git-svc's own hook.
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), hook.EnvRules + "=" + rules.Name()}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			if msg := strings.TrimSpace(string(out)); msg != "" {
+				err = fmt.Errorf("%w: %s", err, msg)
+			}
+			return fmt.Errorf("run the %s hook in %s: %w; the storage root must allow executing files (not mounted noexec), and the git-svc binary must be where it was started from", name, dir, err)
 		}
-		return fmt.Errorf("run the post-receive hook in %s: %w; the storage root must allow executing files (not mounted noexec)", dir, err)
 	}
 	return nil
 }
@@ -117,9 +150,10 @@ func (s *Server) newRefsFile() (string, error) {
 	return f.Name(), nil
 }
 
-func (s *Server) removeRefsFile(path string) {
+// removeFile removes a file of one push; what names it in the log.
+func (s *Server) removeFile(path, what string) {
 	if err := os.Remove(path); err != nil {
-		s.opts.Log.Warn("remove pushed-refs file", slog.String("err", err.Error()))
+		s.opts.Log.Warn("remove "+what, slog.String("err", err.Error()))
 	}
 }
 

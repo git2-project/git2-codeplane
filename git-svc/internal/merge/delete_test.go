@@ -184,3 +184,23 @@ func TestDeleteBranchWhenTheBranchIsLocked(t *testing.T) {
 		})
 	}
 }
+
+// A protected branch is never deleted, and neither is a branch whose rule
+// could not be read (ADR 0018).
+func TestDeleteProtectedBranch(t *testing.T) {
+	e := newEnv(t)
+	s := newScenario(t, e)
+	before := e.branches(t, s.id)
+
+	e.repos.protect("clean")
+	if err := e.svc.DeleteBranch(t.Context(), deletion(s, "clean", s.clean)); !errors.Is(err, ErrProtectedBranch) {
+		t.Errorf("DeleteBranch of a protected branch: error = %v, want %v", err, ErrProtectedBranch)
+	}
+	e.repos.setRulesErr(errors.New("database down"))
+	if err := e.svc.DeleteBranch(t.Context(), deletion(s, "clean2", s.clean2)); !errors.Is(err, ErrRulesUnavailable) {
+		t.Errorf("DeleteBranch with unreadable rules: error = %v, want %v", err, ErrRulesUnavailable)
+	}
+	if !slices.Equal(e.branches(t, s.id), before) || len(e.repos.events()) != 0 {
+		t.Error("a refused deletion changed a branch or wrote an event")
+	}
+}

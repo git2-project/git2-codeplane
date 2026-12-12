@@ -15,16 +15,20 @@
 //
 // git-svc does not authenticate. The gateway signs the user in, turns
 // /<owner>/<repo>.git into the repository ID and sets X-Git2-User-Id
-// (gateway contract v0). A push without that header is refused.
+// (gateway contract v0). A push without that header is refused. For a push
+// the gateway also sends the pusher's level on the repository in
+// X-Git2-Repo-Role, which the rules of protected branches use (ADR 0018).
 package smarthttp
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,6 +41,12 @@ import (
 // HeaderUserID carries the ID of the signed-in user. The gateway sets it
 // and removes any value the client sent.
 const HeaderUserID = "X-Git2-User-Id"
+
+// HeaderRepoRole carries the pusher's level on the repository: "read",
+// "write" or "maintain", after the cap of the token's scope. The gateway
+// sets it and removes any value the client sent. Without it a push counts
+// as "write", the lowest level the gateway lets push (ADR 0018).
+const HeaderRepoRole = "X-Git2-Repo-Role"
 
 // headerRequestID is the gateway's request ID, logged with each request.
 const headerRequestID = "X-Request-Id"
@@ -94,7 +104,14 @@ type Pushes interface {
 	RecordPush(ctx context.Context, p repo.Push) error
 }
 
-// Options configure a Server. Log, Layout, Git, Repos and Pushes are
+// Rules reads the rules of protected branches.
+type Rules interface {
+	// ListBranchProtections returns repo.ErrNotFound if the repository was
+	// deleted.
+	ListBranchProtections(ctx context.Context, id uuid.UUID) ([]repo.BranchProtection, error)
+}
+
+// Options configure a Server. Log, Layout, Git, Repos, Pushes and Rules are
 // required.
 type Options struct {
 	Log    *slog.Logger
@@ -102,6 +119,12 @@ type Options struct {
 	Git    *gitcmd.Runner
 	Repos  Repositories
 	Pushes Pushes
+	Rules  Rules
+	// Executable is the git-svc binary that the pre-receive hook runs as
+	// `<Executable> hook pre-receive`. Empty means the running binary. In
+	// tests that is the test binary, whose TestMain must hand those
+	// arguments to hook.Main.
+	Executable string
 	// Ready reports whether git-svc's dependencies are reachable; /readyz
 	// calls it. Nil means always ready.
 	Ready func(context.Context) error
@@ -135,8 +158,9 @@ type Server struct {
 	cancelPushes context.CancelFunc
 }
 
-// New builds the server and installs the hook that reports pushed refs. It
-// fails if the hook cannot run.
+// New builds the server and installs its hooks: post-receive, which reports
+// pushed refs, and pre-receive, which applies the rules of protected
+// branches. It fails if the hooks cannot run.
 func New(opts Options) (*Server, error) {
 	if opts.MaxPushSize <= 0 {
 		opts.MaxPushSize = DefaultMaxPushSize
@@ -156,10 +180,17 @@ func New(opts Options) (*Server, error) {
 	if opts.ForcedCheckTimeout <= 0 {
 		opts.ForcedCheckTimeout = DefaultForcedCheckTimeout
 	}
-	if err := installHooks(opts.Layout.HooksDir()); err != nil {
+	if opts.Executable == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, fmt.Errorf("find the git-svc binary for the pre-receive hook: %w", err)
+		}
+		opts.Executable = exe
+	}
+	if err := installHooks(opts.Layout.HooksDir(), opts.Executable); err != nil {
 		return nil, err
 	}
-	if err := checkHooks(opts.Layout.HooksDir()); err != nil {
+	if err := checkHooks(opts.Layout.HooksDir(), opts.Layout.TmpDir()); err != nil {
 		return nil, err
 	}
 

@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/hook"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
@@ -50,7 +51,7 @@ func (s *Server) infoRefs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only Git's smart HTTP protocol is supported", http.StatusForbidden)
 		return
 	}
-	id, _, ok := s.prepare(w, r, service)
+	id, _, _, ok := s.prepare(w, r, service)
 	if !ok {
 		return
 	}
@@ -82,7 +83,7 @@ func (s *Server) infoRefs(w http.ResponseWriter, r *http.Request) {
 // negotiation and pack, or the push commands and pack.
 func (s *Server) rpc(service string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, pusher, ok := s.prepare(w, r, service)
+		id, pusher, level, ok := s.prepare(w, r, service)
 		if !ok {
 			return
 		}
@@ -128,13 +129,27 @@ func (s *Server) rpc(service string) http.HandlerFunc {
 		ctx := r.Context()
 		var refsFile string
 		if service == serviceReceivePack {
+			// Never treat the repository as unprotected because its rules
+			// could not be read (ADR 0018).
+			rulesFile, err := s.newRulesFile(r.Context(), id, level)
+			switch {
+			case errors.Is(err, repo.ErrNotFound):
+				http.Error(w, "repository not found", http.StatusNotFound)
+				return
+			case err != nil:
+				noteError(w, err)
+				w.Header().Set("Retry-After", busyRetryAfter)
+				http.Error(w, "the branch rules could not be read; try again later", http.StatusServiceUnavailable)
+				return
+			}
+			defer s.removeFile(rulesFile, "branch rules file")
 			ctx = s.pushCtx
 			if refsFile, err = s.newRefsFile(); err != nil {
 				s.finish(w, r, out, err)
 				return
 			}
-			defer s.removeRefsFile(refsFile)
-			opts.Env = append(opts.Env, envPushedRefs+"="+refsFile)
+			defer s.removeFile(refsFile, "pushed-refs file")
+			opts.Env = append(opts.Env, envPushedRefs+"="+refsFile, hook.EnvRules+"="+rulesFile)
 		}
 		ctx, cancel := context.WithTimeout(ctx, maxGitDuration)
 		defer cancel()
@@ -150,32 +165,37 @@ func (s *Server) rpc(service string) http.HandlerFunc {
 }
 
 // prepare checks what every Git request needs: a repository ID in the
-// path, a live repository and, for a push, the user. It returns the
-// repository and the pusher (uuid.Nil for a fetch). When the request
-// cannot go on, prepare has answered it and returns ok = false.
-func (s *Server) prepare(w http.ResponseWriter, r *http.Request, service string) (id, pusher uuid.UUID, ok bool) {
+// path, a live repository and, for a push, the user and their level. It
+// returns the repository, the pusher (uuid.Nil for a fetch) and the
+// pusher's level (0 for a fetch). When the request cannot go on, prepare
+// has answered it and returns ok = false.
+func (s *Server) prepare(w http.ResponseWriter, r *http.Request, service string) (id, pusher uuid.UUID, level repo.Level, ok bool) {
 	name, isGit := strings.CutSuffix(r.PathValue("repo"), ".git")
 	id, err := repo.ParseID("id", name)
 	if !isGit || err != nil {
 		http.Error(w, "repository not found", http.StatusNotFound)
-		return uuid.Nil, uuid.Nil, false
+		return uuid.Nil, uuid.Nil, 0, false
 	}
 	if service == serviceReceivePack {
 		if pusher, err = repo.ParseID(HeaderUserID, r.Header.Get(HeaderUserID)); err != nil {
 			http.Error(w, "pushing needs a signed-in user", http.StatusForbidden)
-			return uuid.Nil, uuid.Nil, false
+			return uuid.Nil, uuid.Nil, 0, false
+		}
+		if level, ok = pushLevel(r.Header.Get(HeaderRepoRole)); !ok {
+			http.Error(w, "pushing needs write access to the repository", http.StatusForbidden)
+			return uuid.Nil, uuid.Nil, 0, false
 		}
 	}
 	switch _, err := s.opts.Repos.Get(r.Context(), id); {
 	case errors.Is(err, repo.ErrNotFound):
 		http.Error(w, "repository not found", http.StatusNotFound)
-		return uuid.Nil, uuid.Nil, false
+		return uuid.Nil, uuid.Nil, 0, false
 	case err != nil:
 		noteError(w, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
-		return uuid.Nil, uuid.Nil, false
+		return uuid.Nil, uuid.Nil, 0, false
 	}
-	return id, pusher, true
+	return id, pusher, level, true
 }
 
 // acquireGitSlot takes one of the slots for Git operations and returns the

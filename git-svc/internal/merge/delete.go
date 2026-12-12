@@ -26,6 +26,14 @@ var ErrBranchBusy = errors.New("the branch is being updated")
 // branch, which git-svc never does.
 var ErrDefaultBranch = errors.New("the default branch cannot be deleted")
 
+// ErrProtectedBranch means a request would delete a protected branch, which
+// git-svc never does (ADR 0018).
+var ErrProtectedBranch = errors.New("a protected branch cannot be deleted")
+
+// ErrRulesUnavailable means git-svc could not read a branch's rule, so it
+// did not delete the branch. Trying again later may work.
+var ErrRulesUnavailable = errors.New("the branch rules could not be read")
+
 // Deletion is the deletion of a branch on a user's behalf.
 type Deletion struct {
 	RepositoryID uuid.UUID
@@ -36,10 +44,11 @@ type Deletion struct {
 
 // DeleteBranch deletes d.Branch if it still points to d.ExpectedSHA, and
 // records the deletion as a push. It returns ErrDefaultBranch for the
-// repository's default branch, ErrBranchNotFound for a branch that does not
-// exist, ErrBranchMoved for one that points to another commit, and
-// ErrBranchBusy when git could not delete it for another reason; in each
-// case nothing changed.
+// repository's default branch, ErrProtectedBranch for a protected one,
+// ErrRulesUnavailable when its rule could not be read, ErrBranchNotFound for
+// a branch that does not exist, ErrBranchMoved for one that points to
+// another commit, and ErrBranchBusy when git could not delete it for another
+// reason; in each case nothing changed.
 //
 // `update-ref -d <ref> <old>` refuses when the ref is no longer at <old>,
 // so a commit pushed in the meantime is never lost.
@@ -54,7 +63,17 @@ func (s *Service) DeleteBranch(ctx context.Context, d Deletion) error {
 	if d.Branch == r.DefaultBranch {
 		return ErrDefaultBranch
 	}
-	// Protected branches (#25) are to be refused here too.
+	// Never treat the branch as unprotected because its rule could not be
+	// read (ADR 0018).
+	switch _, err := s.repos.GetBranchProtection(ctx, d.RepositoryID, d.Branch); {
+	case err == nil:
+		return ErrProtectedBranch
+	case errors.Is(err, repo.ErrNotFound):
+		return err
+	case !errors.Is(err, repo.ErrProtectionNotFound):
+		s.log.WarnContext(ctx, "branch not deleted: read its rule", slog.String("err", err.Error()))
+		return ErrRulesUnavailable
+	}
 
 	dir := s.layout.RepoPath(d.RepositoryID)
 	ref := "refs/heads/" + d.Branch

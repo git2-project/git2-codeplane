@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/browse"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/merge"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 )
 
@@ -38,6 +39,10 @@ func TestToStatus(t *testing.T) {
 		{"already exists wrapped", fmt.Errorf("%w: %q", repo.ErrAlreadyExists, "payments"), codes.AlreadyExists, "the owner already has a repository with this name", ""},
 		{"files exist wrapped", fmt.Errorf("restore repository: %w", repo.ErrFilesExist), codes.AlreadyExists, "the repository already has its files", ""},
 		{"restore too large", &repo.TooLargeError{Limit: 1024}, codes.ResourceExhausted, "the bundle is larger than the restore limit of 1024 bytes (GIT2_GITSVC_MAX_RESTORE_SIZE)", ""},
+		{"protection not found", repo.ErrProtectionNotFound, codes.NotFound, "branch protection not found", ""},
+		{"too many protections", fmt.Errorf("set: %w", repo.ErrTooManyProtections), codes.FailedPrecondition, "the repository has the most protected branches allowed (100)", ""},
+		{"protected branch", merge.ErrProtectedBranch, codes.FailedPrecondition, "the branch is protected and cannot be deleted", ""},
+		{"rules unavailable", merge.ErrRulesUnavailable, codes.Unavailable, "the branch rules could not be read; try again later", ""},
 		{"default branch missing", fmt.Errorf("update: %w", repo.ErrDefaultBranchMissing), codes.FailedPrecondition, "default_branch must be an existing branch of a repository that has branches", ""},
 		{"ref not found", browse.ErrRefNotFound, codes.NotFound, "ref not found", ""},
 		{"path not found", browse.ErrPathNotFound, codes.NotFound, "path not found", ""},

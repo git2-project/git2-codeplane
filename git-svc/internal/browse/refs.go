@@ -16,9 +16,10 @@ import (
 
 // Branch is one branch.
 type Branch struct {
-	Name    string
-	Commit  Commit
-	Default bool
+	Name      string
+	Commit    Commit
+	Default   bool
+	Protected bool // a rule of a protected branch names it (ADR 0018)
 }
 
 // Tag is one tag.
@@ -67,6 +68,14 @@ func (s *Service) ListBranches(ctx context.Context, id uuid.UUID, query string, 
 	if err != nil {
 		return BranchPage{}, err
 	}
+	rules, err := s.repos.ListBranchProtections(ctx, id)
+	if err != nil {
+		return BranchPage{}, err
+	}
+	protected := make(map[string]bool, len(rules))
+	for _, p := range rules {
+		protected[p.Branch] = true
+	}
 
 	query = strings.ToLower(query)
 	var items []sorted[Branch]
@@ -76,7 +85,7 @@ func (s *Service) ListBranches(ctx context.Context, id uuid.UUID, query string, 
 			continue
 		}
 		// Commit holds only the tip until the page is known.
-		b := Branch{Name: name, Commit: Commit{SHA: rec[1]}, Default: rec[0] == r.defaultBranch}
+		b := Branch{Name: name, Commit: Commit{SHA: rec[1]}, Default: rec[0] == r.defaultBranch, Protected: protected[rec[0]]}
 		key := refKey{Rank: 1, Name: []byte(rec[0])}
 		if b.Default {
 			key.Rank = 0

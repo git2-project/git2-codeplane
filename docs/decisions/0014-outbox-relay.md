@@ -66,4 +66,4 @@ This differs from the table first agreed on #33 in one place: **`UNIMPLEMENTED` 
   - It runs one minute after startup, then every hour, whether the relay runs or not, so rows delivered before a restart without subscribers still go. A failure is logged and tried again an hour later.
   - Each `DELETE` removes at most 1,000 rows, so no long statement runs behind the pooler. Batches follow the primary key, each after the last ID of the one before, so a prune reads every row at most once.
   - No index on `published_at`, so no migration: delivered rows are about as old as their IDs, and the primary key finds them. On a copy of the outbox with 300,000 rows, one batch was an index scan on the primary key and took 2.3 ms.
-- **Not done here.** There are no metrics yet: a stuck subscriber shows only in the logs.
+- **Metrics** (ADR 0020): `gitsvc_relay_deliveries_total`, `gitsvc_relay_consecutive_failures` and `gitsvc_relay_backoff_seconds` per subscriber, and the backlog in `gitsvc_outbox_pending_events` and `gitsvc_outbox_oldest_pending_age_seconds`.

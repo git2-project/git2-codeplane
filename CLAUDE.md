@@ -39,6 +39,7 @@ git-svc/internal/
   gitcmd                the only place that executes git
   maintenance           repacks repositories outside requests: git gc --auto in each, every hour (ADR 0012)
   merge                 checks and does merges for merge requests, and deletes branches: merge-tree, commit-tree, update-ref; records each as a push (ADR 0017)
+  telemetry             Prometheus metrics (GET /metrics, gitsvc_*) and OpenTelemetry tracing setup from OTEL_* (ADR 0020)
   storage               on-disk layout; create, trash and remove bare repositories; bundle and restore them
   db                    PostgreSQL pool (pooler-aware), schema check
   outbox                writes events into git_svc.outbox inside a transaction
@@ -53,6 +54,7 @@ proto/events/v1/        EventSink: how events reach their consumers (source of t
 gen/go/                 generated code (make proto)
 migrations/             copy of our migrations in the git2 repo
 docs/decisions/         ADRs
+docs/monitoring/        Grafana dashboard and Prometheus alerting rules for git-svc's metrics (ADR 0020)
 docs/version_notes/     one note per change other lanes must know about; overview.md is the index
 env.example             template for .env
 ```
@@ -108,11 +110,12 @@ git -c http.extraHeader="X-Git2-User-Id: 22222222-2222-4222-8222-222222222222" p
 | `GIT2_STORAGE_ROOT` | required | absolute path; holds `repositories/`, `tmp/`, `trash/`, `home/`, `hooks/`. Must allow executing files (the push hook); git-svc checks this at startup |
 | `GIT2_GITSVC_GRPC_ADDR` | `:9090` | gRPC listen address: every service except BundleService |
 | `GIT2_GITSVC_BACKUP_ADDR` | unset (off) | gRPC listen address of BundleService and health only, for backup-svc and `git2ctl restore` (ADR 0015). Unset or empty: BundleService is off. `env.example` sets `:9091` for development |
-| `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz` |
+| `GIT2_GITSVC_HTTP_ADDR` | `:9080` | HTTP listen address: smart HTTP for git clients, `/healthz`, `/readyz`, `/metrics` (Prometheus) |
 | `GIT2_GITSVC_DEV` | `false` | dev-only features (gRPC reflection) |
 | `GIT2_GITSVC_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GIT2_GITSVC_MAX_RESTORE_SIZE` | `10737418240` (10 GiB) | largest bundle `RestoreBundle` takes, in bytes; more is `RESOURCE_EXHAUSTED`. A restore needs about twice this free under `GIT2_STORAGE_ROOT`, per restore running at once (ADR 0015) |
 | `GIT2_GITSVC_OUTBOX_RETENTION` | `7d` | how long a delivered event stays in `git_svc.outbox`: days (`7d`) or a Go duration (`36h`), from `1h` to `3650d`. Pending events are never deleted (ADR 0014) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` and the other `OTEL_*` | unset (tracing off) | OpenTelemetry traces: an endpoint (or `OTEL_TRACES_EXPORTER`) turns them on; `OTEL_TRACES_EXPORTER=none` turns them off (ADR 0020) |
 | `GIT2_GITSVC_EVENT_SINKS` | empty | event subscribers, `host:port=type\|type`, comma-separated (e.g. `ci-svc:9090=git.v1.RepositoryPushed`). Empty: the relay is off and events wait in the outbox (ADR 0014) |
 
 ## Conventions
@@ -138,6 +141,7 @@ These match git2 and git2-runner, so all git2 services look alike (ADR 0010).
   - The shared DB may be behind Supabase's transaction pooler (port 6543), which keeps no session state: no session advisory locks, no `LISTEN/NOTIFY`, no prepared statements.
   - Queries must also work in pgx's exec mode: send JSON as text with a cast (`$1::jsonb`), never as `[]byte`.
 - **Logging.** `log/slog`, JSON to stdout, key/value attrs; errors under the key `err`.
+- **Metrics and traces** (ADR 0020). Metrics live in `telemetry` (`gitsvc_*`, registered on `telemetry.Registry`); labels stay bounded: never user or repository IDs, names or paths. Repository IDs may go into span attributes. Git calls take the caller's `ctx` so their spans join the request's trace.
 - **Style.** gofmt and goimports, with local imports grouped last. Every package and exported identifier has a doc comment.
 - **Tests.**
   - Table tests for pure logic. Use real git, not mocks, for anything touching repositories.

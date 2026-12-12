@@ -48,6 +48,8 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.Aborted, "the branch no longer points to expected_sha")
 	case errors.Is(err, merge.ErrBranchBusy):
 		return status.Error(codes.Aborted, "the branch is being updated; try again")
+	case errors.Is(err, repo.ErrDefaultBranchMissing):
+		return status.Error(codes.FailedPrecondition, "default_branch must be an existing branch of a repository that has branches")
 	case errors.Is(err, merge.ErrDefaultBranch):
 		return status.Error(codes.FailedPrecondition, "the default branch cannot be deleted")
 	case errors.Is(err, merge.ErrProtectedBranch):

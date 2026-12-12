@@ -29,7 +29,7 @@
 // (git2-codeplane ADR 0012).
 //
 // Services:
-//   - RepositoryService (this file): create, find, list and delete
+//   - RepositoryService (this file): create, find, list, update and delete
 //     repositories.
 //   - RefService (ref.proto): list branches and tags.
 //   - CommitService (commit.proto): directories, files and commits, for the
@@ -52,7 +52,8 @@ package git.v1;
 
 import "google/protobuf/timestamp.proto";
 
-// RepositoryService creates, finds, lists and deletes repositories.
+// RepositoryService creates, finds, lists, updates and deletes
+// repositories.
 //
 // A repository is a bare Git repository on git-svc's disk plus a metadata
 // row in git-svc's database. Git holds the objects and refs; the database
@@ -98,6 +99,27 @@ service RepositoryService {
   //   - INVALID_ARGUMENT: owner_id is not a UUID, page_size is negative, or
   //     page_token is invalid or belongs to a different owner.
   rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
+
+  // UpdateRepository changes a repository's default branch or description.
+  // A field left unset is left as it is; a request with no field set
+  // returns the repository unchanged. updated_at changes only when a value
+  // does.
+  //
+  // A new default branch also moves HEAD, so clones check it out from then
+  // on. In a repository that has branches it must be one of them. In a
+  // repository without branches any valid name is taken, as in
+  // CreateRepository: the first push to it makes it real.
+  //
+  // The name never changes, and neither does the owner. No event is
+  // written.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: id is not a UUID, or default_branch or description
+  //     breaks the rules on CreateRepositoryRequest.
+  //   - NOT_FOUND: no repository has this ID, or it was deleted.
+  //   - FAILED_PRECONDITION: default_branch is not a branch of a repository
+  //     that has branches. Nothing changed.
+  rpc UpdateRepository(UpdateRepositoryRequest) returns (UpdateRepositoryResponse);
 
   // DeleteRepository deletes a repository.
   //
@@ -220,6 +242,26 @@ message ListRepositoriesResponse {
 
   // Token for the next page. Empty if this is the last page.
   string next_page_token = 2;
+}
+
+// UpdateRepositoryRequest is the input of UpdateRepository.
+message UpdateRepositoryRequest {
+  // ID of the repository. Required.
+  string id = 1;
+
+  // New branch for HEAD, without the "refs/heads/" prefix. Unset leaves it
+  // as it is. Same rules as CreateRepositoryRequest.default_branch.
+  optional string default_branch = 2;
+
+  // New description. Unset leaves it as it is; "" clears it. Same rules as
+  // CreateRepositoryRequest.description.
+  optional string description = 3;
+}
+
+// UpdateRepositoryResponse is the output of UpdateRepository.
+message UpdateRepositoryResponse {
+  // The repository after the update.
+  Repository repository = 1;
 }
 
 // DeleteRepositoryRequest is the input of DeleteRepository.

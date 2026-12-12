@@ -29,7 +29,7 @@
 // (git2-codeplane ADR 0012).
 //
 // Services:
-//   - RepositoryService (this file): create, find, list and delete
+//   - RepositoryService (this file): create, find, list, update and delete
 //     repositories.
 //   - RefService (ref.proto): list branches and tags.
 //   - CommitService (commit.proto): directories, files and commits, for the
@@ -72,6 +72,7 @@ const (
 	RepositoryService_GetRepository_FullMethodName    = "/git.v1.RepositoryService/GetRepository"
 	RepositoryService_FindRepository_FullMethodName   = "/git.v1.RepositoryService/FindRepository"
 	RepositoryService_ListRepositories_FullMethodName = "/git.v1.RepositoryService/ListRepositories"
+	RepositoryService_UpdateRepository_FullMethodName = "/git.v1.RepositoryService/UpdateRepository"
 	RepositoryService_DeleteRepository_FullMethodName = "/git.v1.RepositoryService/DeleteRepository"
 )
 
@@ -79,7 +80,8 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// RepositoryService creates, finds, lists and deletes repositories.
+// RepositoryService creates, finds, lists, updates and deletes
+// repositories.
 //
 // A repository is a bare Git repository on git-svc's disk plus a metadata
 // row in git-svc's database. Git holds the objects and refs; the database
@@ -122,6 +124,26 @@ type RepositoryServiceClient interface {
 	//   - INVALID_ARGUMENT: owner_id is not a UUID, page_size is negative, or
 	//     page_token is invalid or belongs to a different owner.
 	ListRepositories(ctx context.Context, in *ListRepositoriesRequest, opts ...grpc.CallOption) (*ListRepositoriesResponse, error)
+	// UpdateRepository changes a repository's default branch or description.
+	// A field left unset is left as it is; a request with no field set
+	// returns the repository unchanged. updated_at changes only when a value
+	// does.
+	//
+	// A new default branch also moves HEAD, so clones check it out from then
+	// on. In a repository that has branches it must be one of them. In a
+	// repository without branches any valid name is taken, as in
+	// CreateRepository: the first push to it makes it real.
+	//
+	// The name never changes, and neither does the owner. No event is
+	// written.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: id is not a UUID, or default_branch or description
+	//     breaks the rules on CreateRepositoryRequest.
+	//   - NOT_FOUND: no repository has this ID, or it was deleted.
+	//   - FAILED_PRECONDITION: default_branch is not a branch of a repository
+	//     that has branches. Nothing changed.
+	UpdateRepository(ctx context.Context, in *UpdateRepositoryRequest, opts ...grpc.CallOption) (*UpdateRepositoryResponse, error)
 	// DeleteRepository deletes a repository.
 	//
 	// The repository disappears from Get, Find and List at once, and its name
@@ -182,6 +204,16 @@ func (c *repositoryServiceClient) ListRepositories(ctx context.Context, in *List
 	return out, nil
 }
 
+func (c *repositoryServiceClient) UpdateRepository(ctx context.Context, in *UpdateRepositoryRequest, opts ...grpc.CallOption) (*UpdateRepositoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateRepositoryResponse)
+	err := c.cc.Invoke(ctx, RepositoryService_UpdateRepository_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *repositoryServiceClient) DeleteRepository(ctx context.Context, in *DeleteRepositoryRequest, opts ...grpc.CallOption) (*DeleteRepositoryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteRepositoryResponse)
@@ -196,7 +228,8 @@ func (c *repositoryServiceClient) DeleteRepository(ctx context.Context, in *Dele
 // All implementations must embed UnimplementedRepositoryServiceServer
 // for forward compatibility.
 //
-// RepositoryService creates, finds, lists and deletes repositories.
+// RepositoryService creates, finds, lists, updates and deletes
+// repositories.
 //
 // A repository is a bare Git repository on git-svc's disk plus a metadata
 // row in git-svc's database. Git holds the objects and refs; the database
@@ -239,6 +272,26 @@ type RepositoryServiceServer interface {
 	//   - INVALID_ARGUMENT: owner_id is not a UUID, page_size is negative, or
 	//     page_token is invalid or belongs to a different owner.
 	ListRepositories(context.Context, *ListRepositoriesRequest) (*ListRepositoriesResponse, error)
+	// UpdateRepository changes a repository's default branch or description.
+	// A field left unset is left as it is; a request with no field set
+	// returns the repository unchanged. updated_at changes only when a value
+	// does.
+	//
+	// A new default branch also moves HEAD, so clones check it out from then
+	// on. In a repository that has branches it must be one of them. In a
+	// repository without branches any valid name is taken, as in
+	// CreateRepository: the first push to it makes it real.
+	//
+	// The name never changes, and neither does the owner. No event is
+	// written.
+	//
+	// Errors:
+	//   - INVALID_ARGUMENT: id is not a UUID, or default_branch or description
+	//     breaks the rules on CreateRepositoryRequest.
+	//   - NOT_FOUND: no repository has this ID, or it was deleted.
+	//   - FAILED_PRECONDITION: default_branch is not a branch of a repository
+	//     that has branches. Nothing changed.
+	UpdateRepository(context.Context, *UpdateRepositoryRequest) (*UpdateRepositoryResponse, error)
 	// DeleteRepository deletes a repository.
 	//
 	// The repository disappears from Get, Find and List at once, and its name
@@ -270,6 +323,9 @@ func (UnimplementedRepositoryServiceServer) FindRepository(context.Context, *Fin
 }
 func (UnimplementedRepositoryServiceServer) ListRepositories(context.Context, *ListRepositoriesRequest) (*ListRepositoriesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListRepositories not implemented")
+}
+func (UnimplementedRepositoryServiceServer) UpdateRepository(context.Context, *UpdateRepositoryRequest) (*UpdateRepositoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateRepository not implemented")
 }
 func (UnimplementedRepositoryServiceServer) DeleteRepository(context.Context, *DeleteRepositoryRequest) (*DeleteRepositoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteRepository not implemented")
@@ -367,6 +423,24 @@ func _RepositoryService_ListRepositories_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RepositoryService_UpdateRepository_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateRepositoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(RepositoryServiceServer).UpdateRepository(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: RepositoryService_UpdateRepository_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(RepositoryServiceServer).UpdateRepository(ctx, req.(*UpdateRepositoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _RepositoryService_DeleteRepository_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteRepositoryRequest)
 	if err := dec(in); err != nil {
@@ -407,6 +481,10 @@ var RepositoryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListRepositories",
 			Handler:    _RepositoryService_ListRepositories_Handler,
+		},
+		{
+			MethodName: "UpdateRepository",
+			Handler:    _RepositoryService_UpdateRepository_Handler,
 		},
 		{
 			MethodName: "DeleteRepository",

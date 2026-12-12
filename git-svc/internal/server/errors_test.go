@@ -43,6 +43,7 @@ func TestToStatus(t *testing.T) {
 		{"too many protections", fmt.Errorf("set: %w", repo.ErrTooManyProtections), codes.FailedPrecondition, "the repository has the most protected branches allowed (100)", ""},
 		{"protected branch", merge.ErrProtectedBranch, codes.FailedPrecondition, "the branch is protected and cannot be deleted", ""},
 		{"rules unavailable", merge.ErrRulesUnavailable, codes.Unavailable, "the branch rules could not be read; try again later", ""},
+		{"default branch missing", fmt.Errorf("update: %w", repo.ErrDefaultBranchMissing), codes.FailedPrecondition, "default_branch must be an existing branch of a repository that has branches", ""},
 		{"ref not found", browse.ErrRefNotFound, codes.NotFound, "ref not found", ""},
 		{"path not found", browse.ErrPathNotFound, codes.NotFound, "path not found", ""},
 		{"commit not found", fmt.Errorf("get commit: %w", browse.ErrCommitNotFound), codes.NotFound, "commit not found", ""},

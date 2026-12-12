@@ -19,6 +19,7 @@ import (
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // The two Git services, as they appear in URLs and content types.
@@ -185,8 +186,13 @@ func (s *Server) prepare(w http.ResponseWriter, r *http.Request, service string)
 func (s *Server) acquireGitSlot(w http.ResponseWriter) (release func(), ok bool) {
 	select {
 	case s.gitSlots <- struct{}{}:
-		return func() { <-s.gitSlots }, true
+		telemetry.GitOperationsInFlight.Inc()
+		return func() {
+			<-s.gitSlots
+			telemetry.GitOperationsInFlight.Dec()
+		}, true
 	default:
+		telemetry.GitOperationsRefused.Inc()
 		noteError(w, errors.New("too many Git operations are running"))
 		w.Header().Set("Retry-After", busyRetryAfter)
 		http.Error(w, "too many Git operations are running; try again later", http.StatusServiceUnavailable)

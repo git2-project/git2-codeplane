@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // MaxArchives is how many archives one Service writes at once. Each one is a
@@ -57,11 +58,18 @@ func (s *Service) OpenArchive(ctx context.Context, id uuid.UUID, ref string) (Ar
 	// still gets its own error, and before git archive starts.
 	select {
 	case s.archives <- struct{}{}:
+		telemetry.ArchivesInFlight.Inc()
 	default:
+		telemetry.ArchivesRefused.Inc()
 		return Archive{}, ErrBusy
 	}
 	var once sync.Once
-	release := func() { once.Do(func() { <-s.archives }) }
+	release := func() {
+		once.Do(func() {
+			<-s.archives
+			telemetry.ArchivesInFlight.Dec()
+		})
+	}
 	return Archive{Ref: res.ref, CommitSHA: res.commit, dir: r.dir, release: release}, nil
 }
 

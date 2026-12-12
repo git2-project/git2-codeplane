@@ -28,6 +28,7 @@ import (
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // Defaults of the job. They are constants, like the other limits of git-svc,
@@ -121,6 +122,7 @@ func (j *Job) Pass(ctx context.Context) PassResult {
 		took := time.Since(repoStart)
 		switch {
 		case err == nil:
+			telemetry.MaintenanceRepositories.WithLabelValues("ok").Inc()
 			if took >= j.slowRepo {
 				j.log.InfoContext(ctx, "maintenance: slow gc", slog.String("repository", filepath.Base(path)), slog.Duration("duration", took))
 			}
@@ -128,12 +130,16 @@ func (j *Job) Pass(ctx context.Context) PassResult {
 			// Stopping: not a failure of the repository.
 		case isGone(path):
 			res.Gone++
+			telemetry.MaintenanceRepositories.WithLabelValues("gone").Inc()
 			j.log.InfoContext(ctx, "maintenance: repository gone during gc", slog.String("repository", filepath.Base(path)))
 		default:
 			res.Failed++
+			telemetry.MaintenanceRepositories.WithLabelValues("failed").Inc()
 			j.log.ErrorContext(ctx, "maintenance: gc failed", slog.String("repository", filepath.Base(path)), slog.Duration("duration", took), slog.String("err", err.Error()))
 		}
 	}
+	telemetry.MaintenanceLastPass.SetToCurrentTime()
+	telemetry.MaintenanceLastPassDuration.Set(time.Since(start).Seconds())
 	j.log.InfoContext(ctx, "maintenance pass",
 		slog.Int("repositories", res.Repositories),
 		slog.Int("failed", res.Failed),

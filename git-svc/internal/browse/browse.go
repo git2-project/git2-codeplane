@@ -25,6 +25,7 @@ import (
 	"github.com/git2-project/git2-codeplane/git-svc/internal/gitcmd"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // Errors returned by Service, matched with errors.Is. Unknown and deleted
@@ -85,6 +86,7 @@ type Service struct {
 // NewService returns a Service that looks repositories up in repos and
 // reads them from layout with git.
 func NewService(repos Repositories, layout *storage.Layout, git *gitcmd.Runner) *Service {
+	telemetry.ArchivesLimit.Set(MaxArchives)
 	return &Service{
 		repos:             repos,
 		layout:            layout,

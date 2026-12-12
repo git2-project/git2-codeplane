@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -38,11 +39,15 @@ import (
 	"github.com/git2-project/git2-codeplane/git-svc/internal/server"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/smarthttp"
 	"github.com/git2-project/git2-codeplane/git-svc/internal/storage"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // shutdownTimeout is how long in-flight RPCs, clones and pushes get to
 // finish on SIGTERM.
 const shutdownTimeout = 20 * time.Second
+
+// traceFlushTimeout bounds sending the last spans on shutdown.
+const traceFlushTimeout = 5 * time.Second
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -92,6 +97,20 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	}
 	log.Info("git found", slog.String("path", git.Path()), slog.String("version", version.String()))
 
+	tracing, stopTracing, err := telemetry.SetupTracing(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// Flush the spans of the last requests; the servers have stopped.
+		flushCtx, cancel := context.WithTimeout(context.Background(), traceFlushTimeout)
+		defer cancel()
+		if err := stopTracing(flushCtx); err != nil {
+			log.Warn("flush traces", slog.String("err", err.Error()))
+		}
+	}()
+	log.Info("telemetry", slog.Bool("tracing", tracing), slog.String("metrics", "GET /metrics on the HTTP port"))
+
 	store := storage.NewStore(layout, git)
 	store.SetMaxRestoreSize(cfg.MaxRestoreSize)
 	// Nothing is served yet, so no restore is running (ADR 0015). Leftovers
@@ -112,6 +131,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	log.Info("database ready")
+	registerOutboxMetrics(log, relay.NewPGStore(pool))
 
 	repos := repo.NewService(pool, store, log)
 	reader := browse.NewService(repos, layout, git)
@@ -171,6 +191,16 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config) error {
 	}
 	log.Info("serving", append(attrs, slog.Bool("dev", cfg.Dev))...)
 	return serveUntilDone(ctx, log, listeners...)
+}
+
+// registerOutboxMetrics adds the outbox backlog to the metrics. A second
+// registration (tests call serve more than once) keeps the first.
+func registerOutboxMetrics(log *slog.Logger, store relay.StatsStore) {
+	err := telemetry.Registry.Register(relay.NewOutboxCollector(store, log))
+	var already prometheus.AlreadyRegisteredError
+	if err != nil && !errors.As(err, &already) {
+		log.Warn("metrics: outbox backlog not registered", slog.String("err", err.Error()))
+	}
 }
 
 // startRelay starts the event relay when sinks are configured (ADR 0014).

@@ -61,7 +61,9 @@ func (r *Runner) Path() string {
 // Run runs git with args in dir (the process working directory if dir is
 // empty) and returns its stdout. On failure the error is an *Error, and it
 // wraps ctx.Err() if the call was canceled or timed out.
-func (r *Runner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+func (r *Runner) Run(ctx context.Context, dir string, args ...string) (_ []byte, err error) {
+	ctx, end := startSpan(ctx, args)
+	defer func() { end(err) }()
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
@@ -112,7 +114,9 @@ type StreamOptions struct {
 //
 // When Stream returns it no longer uses Stdin or Stdout, so the caller may
 // inspect them or release what they read from.
-func (r *Runner) Stream(ctx context.Context, opts StreamOptions, args ...string) error {
+func (r *Runner) Stream(ctx context.Context, opts StreamOptions, args ...string) (err error) {
+	ctx, end := startSpan(ctx, args)
+	defer func() { end(err) }()
 	stderr := &limitedBuffer{max: maxStderr}
 
 	cmd := exec.CommandContext(ctx, r.bin, args...) //nolint:gosec // G204: fixed binary, explicit args, no shell.

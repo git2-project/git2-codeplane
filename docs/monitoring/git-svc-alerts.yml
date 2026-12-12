@@ -1,0 +1,101 @@
+# Prometheus alerting rules for git-svc (git2-codeplane ADR 0020).
+# Load them in Prometheus with rule_files; check with:
+#   promtool check rules docs/monitoring/git-svc-alerts.yml
+groups:
+  - name: git-svc
+    rules:
+      - alert: GitSvcPushEventsLost
+        expr: increase(gitsvc_push_events_lost_total[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: git-svc could not write RepositoryPushed for a push
+          description: >-
+            Refs changed but the event is lost, so no pipeline starts for that
+            push. Look for "push not recorded" in git-svc's logs (database
+            errors).
+
+      - alert: GitSvcOutboxUnreadable
+        expr: gitsvc_outbox_stats_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: git-svc cannot read git_svc.outbox
+          description: The metrics scrape could not count pending events; the database is probably unreachable.
+
+      - alert: GitSvcEventsWaiting
+        expr: gitsvc_outbox_oldest_pending_age_seconds > 600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: git-svc events wait more than 10 minutes
+          description: >-
+            The oldest undelivered event is {{ $value | humanizeDuration }} old.
+            A subscriber is down, or GIT2_GITSVC_EVENT_SINKS is empty although a
+            subscriber is expected (then events only pile up).
+
+      - alert: GitSvcSubscriberFailing
+        expr: gitsvc_relay_consecutive_failures > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "event subscriber {{ $labels.subscriber }} keeps failing"
+          description: Its events wait in the outbox and are delivered once it answers again.
+
+      - alert: GitSvcEventsRefused
+        expr: increase(gitsvc_relay_deliveries_total{result="refused"}[1h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "subscriber {{ $labels.subscriber }} refused events for good"
+          description: Refused events are not sent there again. See "refused an event for good" in git-svc's logs.
+
+      - alert: GitSvcGitOperationsRefused
+        expr: increase(gitsvc_git_operations_refused_total[15m]) > 10
+        labels:
+          severity: warning
+        annotations:
+          summary: git-svc refuses clones and pushes with 503
+          description: The limit of Git operations at once is reached often.
+
+      - alert: GitSvcHTTPErrors
+        expr: sum by (route) (rate(gitsvc_http_requests_total{code=~"5.."}[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "git-svc answers 5xx on {{ $labels.route }}"
+
+      - alert: GitSvcGRPCServerErrors
+        expr: sum by (method) (rate(gitsvc_grpc_requests_total{code=~"Internal|Unknown|DataLoss"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "git-svc fails {{ $labels.method }}"
+
+      - alert: GitSvcMaintenanceFailing
+        expr: increase(gitsvc_maintenance_repositories_total{result="failed"}[2h]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: git gc failed in a repository
+          description: 'See "maintenance: gc failed" in git-svc''s logs.'
+
+      - alert: GitSvcMaintenanceStopped
+        expr: time() - gitsvc_maintenance_last_pass_timestamp_seconds > 3 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: no maintenance pass for 3 hours
+
+      - alert: GitSvcOutboxPruneFailing
+        expr: increase(gitsvc_outbox_prune_failures_total[6h]) > 1
+        labels:
+          severity: info
+        annotations:
+          summary: deleting delivered events keeps failing
+          description: Delivered rows stay in git_svc.outbox; nothing is lost, they only take space.

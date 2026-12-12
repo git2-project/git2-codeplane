@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // Defaults for the zero values in Options (ADR 0014).
@@ -155,6 +156,8 @@ func New(o Options) (*Relay, error) {
 		}
 		names[s.Name] = true
 		sub := &subscriber{name: s.Name, client: s.Client, types: map[string]bool{}}
+		telemetry.RelayBackoff.WithLabelValues(s.Name).Set(0)
+		telemetry.RelayConsecutiveFailures.WithLabelValues(s.Name).Set(0)
 		for _, t := range s.Types {
 			sub.types[t] = true
 		}
@@ -252,8 +255,10 @@ func (r *Relay) deliver(ctx context.Context, ev Event) bool {
 		}
 		switch classify(err) {
 		case delivered:
+			telemetry.RelayDeliveries.WithLabelValues(s.name, "delivered").Inc()
 			r.recovered(s)
 		case refused:
+			telemetry.RelayDeliveries.WithLabelValues(s.name, "refused").Inc()
 			r.recovered(s)
 			r.log.Error("event relay: subscriber refused an event for good; it is not sent there again",
 				append(attrs, slog.String("code", status.Code(err).String()), slog.String("err", err.Error()))...)
@@ -261,6 +266,9 @@ func (r *Relay) deliver(ctx context.Context, ev Event) bool {
 			s.failures++
 			wait := r.backoff.after(s.failures)
 			s.retryAt = r.now().Add(wait)
+			telemetry.RelayDeliveries.WithLabelValues(s.name, "retry").Inc()
+			telemetry.RelayBackoff.WithLabelValues(s.name).Set(wait.Seconds())
+			telemetry.RelayConsecutiveFailures.WithLabelValues(s.name).Set(float64(s.failures))
 			r.log.Warn("event relay: delivery failed; the subscriber's events wait",
 				append(attrs, slog.String("code", status.Code(err).String()), slog.String("err", err.Error()),
 					slog.Int("failures", s.failures), slog.String("retry_in", wait.String()))...)
@@ -273,6 +281,8 @@ func (r *Relay) deliver(ctx context.Context, ev Event) bool {
 // recovered resets s after an answer that shows it is up. retryAt is
 // already in the past, or s would not have been called.
 func (r *Relay) recovered(s *subscriber) {
+	telemetry.RelayBackoff.WithLabelValues(s.name).Set(0)
+	telemetry.RelayConsecutiveFailures.WithLabelValues(s.name).Set(0)
 	if s.failures > 0 {
 		r.log.Info("event relay: subscriber answers again",
 			slog.String("subscriber", s.name), slog.Int("failures", s.failures))

@@ -23,6 +23,7 @@ the right month folder and add a line at the top of that month's table below.
 
 | Date | What changed | Affects | Tag |
 |---|---|---|---|
+| [12 Dec](2026/12/12_12.md) | Prometheus metrics on `GET /metrics` of the HTTP port (`:9080`, all `gitsvc_*`, no IDs in labels) and OpenTelemetry traces when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; a gateway `traceparent` is continued. Deploy: scrape it, collector, Grafana dashboard and alerts. gRPC 1.85 in `go.mod`. | Deploy | 🟠 Action |
 | [11 Dec](2026/12/11_12.md) | `RepositoryService.UpdateRepository` changes the default branch (and `HEAD` with it) and the description; unset fields stay as they are. In a repository with branches the new default branch must exist (`FAILED_PRECONDITION`). No event. Dash: `PATCH /api/repos/{owner}/{repo}`. | Dash | 🟢 New |
 | [4 Dec](2026/12/04_12.md) | `GetTree` and the file lists of `GetCommit` and `CompareRefs` read git's output as it comes and keep only what the answer needs: a directory or commit with 200,000 entries costs a few MiB, not hundreds. Same answers. Commit messages are still unbounded. | Dash | ⚪ FYI |
 | [4 Dec](2026/12/04_12.md) | git-svc deletes delivered events from `git_svc.outbox` after `GIT2_GITSVC_OUTBOX_RETENTION` (7 days by default); pending events are never deleted. No migration. | Deploy, CI | 🟢 New |

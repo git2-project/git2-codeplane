@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -53,7 +54,7 @@ type Server struct {
 // BundleService is not on it: see NewBackup. Health reports NOT_SERVING
 // until Serve is called.
 func New(log *slog.Logger, repos *repo.Service, reader *browse.Service, merger *merge.Service, opts Options) *Server {
-	s := newServer(log, opts, mainServices)
+	s := newServer(log, opts, "main", mainServices)
 	gitv1.RegisterRepositoryServiceServer(s.grpc, &repositoryServer{repos: repos, log: log})
 	gitv1.RegisterRefServiceServer(s.grpc, &refServer{reader: reader, log: log})
 	gitv1.RegisterCommitServiceServer(s.grpc, &commitServer{reader: reader, log: log})
@@ -68,17 +69,20 @@ func New(log *slog.Logger, repos *repo.Service, reader *browse.Service, merger *
 // its own that Deploy opens only to backup-svc and git2ctl restore (ADR
 // 0015).
 func NewBackup(log *slog.Logger, repos *repo.Service, opts Options) *Server {
-	s := newServer(log, opts, backupServices)
+	s := newServer(log, opts, "backup", backupServices)
 	gitv1.RegisterBundleServiceServer(s.grpc, &bundleServer{repos: repos, log: log})
 	return s
 }
 
 // newServer builds a gRPC server with git-svc's interceptors and a health
-// service that reports on services.
-func newServer(log *slog.Logger, opts Options, services []string) *Server {
+// service that reports on services. name ("main" or "backup") labels its
+// metrics. Each call gets an OpenTelemetry server span, a child of the
+// caller's traceparent; spans go nowhere while tracing is off.
+func newServer(log *slog.Logger, opts Options, name string, services []string) *Server {
 	gs := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(logUnary(log), recoverUnary(log)),
-		grpc.ChainStreamInterceptor(logStream(log), recoverStream(log)),
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+		grpc.ChainUnaryInterceptor(logUnary(log, name), recoverUnary(log)),
+		grpc.ChainStreamInterceptor(logStream(log, name), recoverStream(log)),
 	)
 	names := append([]string{""}, services...)
 	hs := health.NewServer()

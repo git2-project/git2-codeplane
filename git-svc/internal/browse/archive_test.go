@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/git2-project/git2-codeplane/git-svc/internal/repo"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 func TestArchive(t *testing.T) {
@@ -174,6 +176,8 @@ func TestOpenArchiveErrors(t *testing.T) {
 func TestOpenArchiveLimit(t *testing.T) {
 	e := newEnv(t)
 	s := newSample(t, e)
+	refusedBefore := testutil.ToFloat64(telemetry.ArchivesRefused)
+	inFlightBefore := testutil.ToFloat64(telemetry.ArchivesInFlight)
 
 	open := make([]Archive, 0, MaxArchives)
 	t.Cleanup(func() {
@@ -190,6 +194,15 @@ func TestOpenArchiveLimit(t *testing.T) {
 	}
 	_, err := e.svc.OpenArchive(t.Context(), s.id, "")
 	wantErr(t, "OpenArchive() over the limit", err, ErrBusy)
+	if got := testutil.ToFloat64(telemetry.ArchivesInFlight) - inFlightBefore; got != MaxArchives {
+		t.Errorf("gitsvc_archives_in_flight rose by %v, want %d", got, MaxArchives)
+	}
+	if got := testutil.ToFloat64(telemetry.ArchivesRefused) - refusedBefore; got != 1 {
+		t.Errorf("gitsvc_archives_refused_total rose by %v, want 1", got)
+	}
+	if got := testutil.ToFloat64(telemetry.ArchivesLimit); got != MaxArchives {
+		t.Errorf("gitsvc_archives_limit = %v, want %d", got, MaxArchives)
+	}
 
 	// A wrong request still gets its own error when every slot is taken.
 	_, err = e.svc.OpenArchive(t.Context(), s.id, "nope")
@@ -198,6 +211,9 @@ func TestOpenArchiveLimit(t *testing.T) {
 	// Closing twice frees one slot, not two.
 	open[0].Close()
 	open[0].Close()
+	if got := testutil.ToFloat64(telemetry.ArchivesInFlight) - inFlightBefore; got != MaxArchives-1 {
+		t.Errorf("gitsvc_archives_in_flight after closing one twice: rose by %v, want %d", got, MaxArchives-1)
+	}
 	a, err := e.svc.OpenArchive(t.Context(), s.id, "")
 	if err != nil {
 		t.Fatalf("OpenArchive() after Close error = %v", err)

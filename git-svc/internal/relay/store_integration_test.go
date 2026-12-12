@@ -211,3 +211,31 @@ func TestPGStoreDeletePublished(t *testing.T) {
 		})
 	}
 }
+
+// PendingStats counts pending rows, in both pgx modes. Other packages'
+// tests share the database, so the test checks only what its own rows
+// guarantee.
+func TestPGStorePendingStats(t *testing.T) {
+	for _, mode := range testdb.Modes {
+		t.Run(string(mode), func(t *testing.T) {
+			pool := testdb.Open(t, mode)
+			store := relay.NewPGStore(pool)
+			repoID := uuid.New()
+			for range 2 {
+				writeEvent(t, pool, repoID, &gitv1.RepositoryCreated{Id: repoID.String(), OwnerId: uuid.NewString(), Name: "stats", OccurredAt: timestamppb.Now()})
+			}
+			st, err := store.PendingStats(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if st.Count < 2 || st.OldestAgeSeconds < 0 {
+				t.Errorf("PendingStats() = %+v, want at least our 2 events and a non-negative age", st)
+			}
+			if pending := ownPending(t, store, repoID); len(pending) == 2 {
+				if err := store.MarkPublished(t.Context(), ids(pending)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}

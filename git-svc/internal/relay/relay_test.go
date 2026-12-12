@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -23,6 +24,7 @@ import (
 
 	eventsv1 "github.com/git2-project/git2-codeplane/gen/go/events/v1"
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
+	"github.com/git2-project/git2-codeplane/git-svc/internal/telemetry"
 )
 
 // These tests use an in-memory Store and real gRPC servers on bufconn. The
@@ -92,10 +94,21 @@ func TestRetryableAnswerKeepsTheEventsAndBacksOff(t *testing.T) {
 		return nil
 	}}
 	r, clk, logs := newTestRelay(t, store, sub(t, "ci-svc", sink, typePushed))
+	retries := testutil.ToFloat64(telemetry.RelayDeliveries.WithLabelValues("ci-svc", "retry"))
+	delivered := testutil.ToFloat64(telemetry.RelayDeliveries.WithLabelValues("ci-svc", "delivered"))
 
 	mustPass(t, r, 0)
 	if n := sink.calls(); n != 1 {
 		t.Errorf("%d calls, want 1: after a retryable answer the subscriber's later events wait too", n)
+	}
+	if got := testutil.ToFloat64(telemetry.RelayDeliveries.WithLabelValues("ci-svc", "retry")) - retries; got != 1 {
+		t.Errorf("retry deliveries rose by %v, want 1", got)
+	}
+	if got := testutil.ToFloat64(telemetry.RelayBackoff.WithLabelValues("ci-svc")); got != DefaultMinBackoff.Seconds() {
+		t.Errorf("gitsvc_relay_backoff_seconds = %v during the backoff, want %v", got, DefaultMinBackoff.Seconds())
+	}
+	if got := testutil.ToFloat64(telemetry.RelayConsecutiveFailures.WithLabelValues("ci-svc")); got != 1 {
+		t.Errorf("gitsvc_relay_consecutive_failures = %v, want 1", got)
 	}
 	if !strings.Contains(logs.String(), "delivery failed") || !strings.Contains(logs.String(), "Unavailable") {
 		t.Errorf("no warning with the code:\n%s", logs)
@@ -113,6 +126,12 @@ func TestRetryableAnswerKeepsTheEventsAndBacksOff(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "answers again") {
 		t.Errorf("no log line when the subscriber recovered:\n%s", logs)
+	}
+	if got := testutil.ToFloat64(telemetry.RelayDeliveries.WithLabelValues("ci-svc", "delivered")) - delivered; got != 2 {
+		t.Errorf("delivered deliveries rose by %v, want 2", got)
+	}
+	if b, f := testutil.ToFloat64(telemetry.RelayBackoff.WithLabelValues("ci-svc")), testutil.ToFloat64(telemetry.RelayConsecutiveFailures.WithLabelValues("ci-svc")); b != 0 || f != 0 {
+		t.Errorf("after recovery: backoff %v, failures %v; want 0 and 0", b, f)
 	}
 }
 
@@ -167,8 +186,12 @@ func TestRefusedEventIsMarkedAndLogged(t *testing.T) {
 				return nil
 			}}
 			r, _, logs := newTestRelay(t, store, sub(t, "ci-svc", sink, typePushed))
+			refused := testutil.ToFloat64(telemetry.RelayDeliveries.WithLabelValues("ci-svc", "refused"))
 
 			mustPass(t, r, 2)
+			if got := testutil.ToFloat64(telemetry.RelayDeliveries.WithLabelValues("ci-svc", "refused")) - refused; got != 1 {
+				t.Errorf("refused deliveries rose by %v, want 1", got)
+			}
 			if n := sink.calls(); n != 2 {
 				t.Errorf("%d calls, want 2: a refusal does not hold back the next event", n)
 			}

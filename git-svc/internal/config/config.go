@@ -31,6 +31,7 @@ const (
 	EnvLogLevel         = "GIT2_GITSVC_LOG_LEVEL"
 	EnvEventSinks       = "GIT2_GITSVC_EVENT_SINKS"
 	EnvMaxRestoreSize   = "GIT2_GITSVC_MAX_RESTORE_SIZE"
+	EnvMaxLFSObjectSize = "GIT2_GITSVC_MAX_LFS_OBJECT_SIZE"
 	EnvOutboxRetention  = "GIT2_GITSVC_OUTBOX_RETENTION"
 )
 
@@ -42,6 +43,9 @@ const (
 	// DefaultMaxRestoreSize is 10 GiB: each restore that runs at once needs
 	// about twice that free under the storage root (ADR 0015).
 	DefaultMaxRestoreSize int64 = 10 << 30
+	// DefaultMaxLFSObjectSize is 5 GiB, for one LFS object, uploaded or
+	// restored (ADR 0019).
+	DefaultMaxLFSObjectSize int64 = 5 << 30
 	// DefaultOutboxRetention keeps delivered events a week (ADR 0014).
 	DefaultOutboxRetention = 7 * 24 * time.Hour
 )
@@ -75,6 +79,9 @@ type Config struct {
 	// MaxRestoreSize is the largest bundle RestoreBundle takes, in bytes
 	// (ADR 0015).
 	MaxRestoreSize int64
+	// MaxLFSObjectSize is the largest Git LFS object git-svc takes, in bytes:
+	// an upload over HTTP or a PutLFSObject (ADR 0019).
+	MaxLFSObjectSize int64
 	// OutboxRetention is how long a delivered event stays in the outbox
 	// before it is deleted (ADR 0014). Pending events are never deleted.
 	OutboxRetention time.Duration
@@ -104,6 +111,7 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 		PostgresMaxConns: DefaultPostgresMaxConns,
 		LogLevel:         slog.LevelInfo,
 		MaxRestoreSize:   DefaultMaxRestoreSize,
+		MaxLFSObjectSize: DefaultMaxLFSObjectSize,
 		OutboxRetention:  DefaultOutboxRetention,
 	}
 	var errs []error
@@ -179,6 +187,15 @@ func parse(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("%s: must be a number of bytes, at least 1, got %q", EnvMaxRestoreSize, v))
 		} else {
 			cfg.MaxRestoreSize = n
+		}
+	}
+
+	if v, ok := lookup(EnvMaxLFSObjectSize); ok && v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			errs = append(errs, fmt.Errorf("%s: must be a number of bytes, at least 1, got %q", EnvMaxLFSObjectSize, v))
+		} else {
+			cfg.MaxLFSObjectSize = n
 		}
 	}
 

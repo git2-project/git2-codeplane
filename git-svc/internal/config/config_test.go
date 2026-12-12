@@ -40,6 +40,7 @@ func TestParse(t *testing.T) {
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
 				MaxRestoreSize:   DefaultMaxRestoreSize,
+				MaxLFSObjectSize: DefaultMaxLFSObjectSize,
 				OutboxRetention:  DefaultOutboxRetention,
 			},
 		},
@@ -56,6 +57,7 @@ func TestParse(t *testing.T) {
 				e[EnvStorageRoot] = root + string(filepath.Separator) + "sub" + string(filepath.Separator) + ".."
 				e[EnvEventSinks] = "ci-svc:9090=git.v1.RepositoryPushed"
 				e[EnvMaxRestoreSize] = "1048576"
+				e[EnvMaxLFSObjectSize] = "2048"
 				e[EnvOutboxRetention] = "30d"
 				return e
 			},
@@ -70,6 +72,7 @@ func TestParse(t *testing.T) {
 				LogLevel:         slog.LevelDebug,
 				EventSinks:       []EventSink{{Addr: "ci-svc:9090", Types: []string{"git.v1.RepositoryPushed"}}},
 				MaxRestoreSize:   1 << 20,
+				MaxLFSObjectSize: 2048,
 				OutboxRetention:  30 * 24 * time.Hour,
 			},
 		},
@@ -88,6 +91,7 @@ func TestParse(t *testing.T) {
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
 				MaxRestoreSize:   DefaultMaxRestoreSize,
+				MaxLFSObjectSize: DefaultMaxLFSObjectSize,
 				OutboxRetention:  DefaultOutboxRetention,
 			},
 		},
@@ -106,6 +110,7 @@ func TestParse(t *testing.T) {
 				StorageRoot:      root,
 				LogLevel:         slog.LevelInfo,
 				MaxRestoreSize:   DefaultMaxRestoreSize,
+				MaxLFSObjectSize: DefaultMaxLFSObjectSize,
 				OutboxRetention:  DefaultOutboxRetention,
 			},
 		},
@@ -143,11 +148,12 @@ func TestParse(t *testing.T) {
 				e[EnvLogLevel] = "loud"
 				e[EnvEventSinks] = "ci-svc"
 				e[EnvMaxRestoreSize] = "10GiB"
+				e[EnvMaxLFSObjectSize] = "-5"
 				e[EnvBackupAddr] = "backup"
 				e[EnvOutboxRetention] = "a week"
 				return e
 			},
-			wantErr: []string{EnvGRPCAddr, EnvBackupAddr, EnvMaxRestoreSize + ": must be a number of bytes", EnvOutboxRetention, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
+			wantErr: []string{EnvGRPCAddr, EnvBackupAddr, EnvMaxRestoreSize + ": must be a number of bytes", EnvMaxLFSObjectSize + ": must be a number of bytes", EnvOutboxRetention, EnvHTTPAddr, EnvPostgresMaxConns + ": must be a number from 1 to 1000", EnvDev + ": must be a boolean", EnvLogLevel, EnvEventSinks},
 		},
 		{
 			name: "restore limit of zero",
@@ -157,6 +163,15 @@ func TestParse(t *testing.T) {
 				return e
 			},
 			wantErr: []string{EnvMaxRestoreSize + ": must be a number of bytes, at least 1"},
+		},
+		{
+			name: "LFS object limit of zero",
+			env: func() map[string]string {
+				e := valid()
+				e[EnvMaxLFSObjectSize] = "0"
+				return e
+			},
+			wantErr: []string{EnvMaxLFSObjectSize + ": must be a number of bytes, at least 1"},
 		},
 		{
 			name: "max conns too large",

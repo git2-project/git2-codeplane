@@ -22,9 +22,19 @@ import "git/v1/repository.proto";
 // Unless that variable is set, git-svc does not serve BundleService at all.
 //
 // A backup runs pg_dump first, which saves the repository rows with the
-// rest of the database, then ListAllRepositories, then CreateBundle for
-// each repository listed. A restore loads the database first, so that every
-// row exists again, then calls RestoreBundle for each bundle.
+// rest of the database, then ListAllRepositories, then for each repository
+// listed CreateBundle, then ListLFSObjects and GetLFSObject for each object.
+// A restore loads the database first, so that every row exists again, then
+// for each repository calls RestoreBundle, then PutLFSObject for each of its
+// LFS objects.
+//
+// Git LFS objects are not in a bundle: a bundle holds Git objects only, and
+// an LFS file is a small pointer there. Reading the objects after
+// CreateBundle gives every pointer of the bundle its object, because git-lfs
+// uploads objects before the push that adds their pointers. Objects uploaded
+// in between are extra and harmless. In the archive, a repository's bundle
+// comes first, then its LFS objects sorted by OID, so a restore can stream
+// it (git2-deploy, docs/api/snapshot-format.md).
 service BundleService {
   // ListAllRepositories returns one page of the live repositories of every
   // owner, sorted by ID.
@@ -81,6 +91,65 @@ service BundleService {
   //     names the limit. git-svc stops reading at the limit and keeps
   //     nothing. Raise the limit and send the bundle again.
   rpc RestoreBundle(stream RestoreBundleRequest) returns (RestoreBundleResponse);
+
+  // ListLFSObjects returns one page of a repository's Git LFS objects,
+  // sorted by OID. Paging follows ListAllRepositories. Only complete objects
+  // are listed, never uploads in progress. A repository without LFS objects
+  // gives an empty page, not an error.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id is not a UUID, page_size is
+  //     negative, or page_token is invalid or was issued for another
+  //     repository.
+  //   - NOT_FOUND: no live repository has this ID.
+  //   - FAILED_PRECONDITION: the repository has no files (RestoreBundle has
+  //     not run for it).
+  rpc ListLFSObjects(ListLFSObjectsRequest) returns (ListLFSObjectsResponse);
+
+  // GetLFSObject streams one Git LFS object of a repository, in pieces of
+  // at most 64 KiB. An empty object is a stream without messages.
+  //
+  // Only a stream that ends with OK holds the whole object. Check its
+  // SHA-256 against the OID and its size against the listing.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id is not a UUID, or oid is not 64
+  //     lowercase hex characters.
+  //   - NOT_FOUND: no live repository has this ID, for example because it
+  //     was deleted after the listing. Leave its objects out of the backup,
+  //     as for its bundle.
+  //   - DATA_LOSS: the repository is live but does not have this object.
+  //     git-svc lost an object it listed, or the OID was never listed. Fail
+  //     the backup instead of skipping the object.
+  //   - FAILED_PRECONDITION: the repository has no files.
+  rpc GetLFSObject(GetLFSObjectRequest) returns (stream GetLFSObjectResponse);
+
+  // PutLFSObject stores one Git LFS object in a repository, for a restore.
+  //
+  // The repository must be live and have its files: call RestoreBundle
+  // first. The first message names the repository, the object and its
+  // size; it and the following messages carry the object's bytes in order.
+  //
+  // git-svc checks the size against its LFS limit before it reads any data,
+  // and the SHA-256 and size of the data at the end. The object is written
+  // aside and moved into place only when both match, so nothing is kept on
+  // any error. No event is written and no hook runs, as for RestoreBundle.
+  //
+  // Errors:
+  //   - INVALID_ARGUMENT: repository_id or oid is missing or malformed,
+  //     size_bytes is negative, a field other than data is set in a later
+  //     message, or the data does not have size_bytes bytes or a SHA-256
+  //     equal to oid.
+  //   - NOT_FOUND: no live repository has this ID.
+  //   - FAILED_PRECONDITION: the repository has no files yet: RestoreBundle
+  //     has not run for it.
+  //   - ALREADY_EXISTS: the repository already has this object. Nothing was
+  //     changed; a restore counts it as done, so a retried restore can send
+  //     everything again.
+  //   - RESOURCE_EXHAUSTED: size_bytes is larger than git-svc's LFS limit
+  //     (GIT2_GITSVC_MAX_LFS_OBJECT_SIZE, 5 GiB by default); the message
+  //     names the limit. Raise the limit and send the object again.
+  rpc PutLFSObject(stream PutLFSObjectRequest) returns (PutLFSObjectResponse);
 }
 
 // ListAllRepositoriesRequest is the input of ListAllRepositories.
@@ -137,3 +206,76 @@ message RestoreBundleRequest {
 // RestoreBundleResponse is the output of RestoreBundle. It is empty on
 // purpose, so fields can be added later without breaking callers.
 message RestoreBundleResponse {}
+
+// ListLFSObjectsRequest is the input of ListLFSObjects.
+message ListLFSObjectsRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+
+  // Maximum number of objects to return. 0 means the default of 100.
+  // Values above 1000 are treated as 1000. Negative values are rejected.
+  int32 page_size = 2;
+
+  // Token from a previous response's next_page_token, for the same
+  // repository, to get the next page. Empty for the first page. Tokens are
+  // opaque: do not parse or build them.
+  string page_token = 3;
+}
+
+// ListLFSObjectsResponse is the output of ListLFSObjects.
+message ListLFSObjectsResponse {
+  // Objects on this page, sorted by oid.
+  repeated LFSObject objects = 1;
+
+  // Token for the next page. Empty if this is the last page.
+  string next_page_token = 2;
+}
+
+// LFSObject is one Git LFS object of a repository.
+message LFSObject {
+  // The object's ID: the SHA-256 of its content, 64 lowercase hex
+  // characters, as in the LFS pointer file.
+  string oid = 1;
+
+  // The object's size in bytes.
+  int64 size_bytes = 2;
+}
+
+// GetLFSObjectRequest is the input of GetLFSObject.
+message GetLFSObjectRequest {
+  // ID of the repository. Required.
+  string repository_id = 1;
+
+  // ID of the object, 64 lowercase hex characters. Required.
+  string oid = 2;
+}
+
+// GetLFSObjectResponse is one message of GetLFSObject's stream.
+message GetLFSObjectResponse {
+  // The next piece of the object, at most 64 KiB.
+  bytes data = 1;
+}
+
+// PutLFSObjectRequest is one message of PutLFSObject's stream.
+message PutLFSObjectRequest {
+  // ID of the repository. Required in the first message, and must be empty
+  // in every later one.
+  string repository_id = 1;
+
+  // ID of the object, 64 lowercase hex characters. Required in the first
+  // message, and must be empty in every later one.
+  string oid = 2;
+
+  // The object's size in bytes. Set in the first message, and must be 0 in
+  // every later one.
+  int64 size_bytes = 3;
+
+  // The next piece of the object, in order. Pieces may have any size up to
+  // gRPC's message limit of 4 MiB; 64 KiB is a good size. Empty in every
+  // message for an empty object.
+  bytes data = 4;
+}
+
+// PutLFSObjectResponse is the output of PutLFSObject. It is empty on
+// purpose, so fields can be added later without breaking callers.
+message PutLFSObjectResponse {}

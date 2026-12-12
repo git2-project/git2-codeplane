@@ -5,8 +5,11 @@ FROM golang:1.26.10-bookworm
 
 # git: git-svc needs 2.38 or newer (merge-tree --write-tree); bookworm ships
 # 2.39. psql to inspect the git_svc schema and load migrations by hand.
+# git-lfs: the LFS tests push and clone with an unmodified client (ADR 0019);
+# without it they skip.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
+    git-lfs \
     make \
     ca-certificates \
     postgresql-client \

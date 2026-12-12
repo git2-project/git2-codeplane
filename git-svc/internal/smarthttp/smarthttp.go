@@ -6,6 +6,9 @@
 //	POST /<id>.git/git-upload-pack                     clone and fetch
 //	GET  /<id>.git/info/refs?service=git-receive-pack  refs, for push
 //	POST /<id>.git/git-receive-pack                    push
+//	POST /<id>.git/info/lfs/objects/batch              Git LFS batch API (lfs.go)
+//	GET  /<id>.git/info/lfs/objects/<oid>              Git LFS download
+//	PUT  /<id>.git/info/lfs/objects/<oid>              Git LFS upload
 //	GET  /healthz                                      the process is up
 //	GET  /readyz                                       the database is reachable
 //
@@ -15,7 +18,8 @@
 //
 // git-svc does not authenticate. The gateway signs the user in, turns
 // /<owner>/<repo>.git into the repository ID and sets X-Git2-User-Id
-// (gateway contract v0). A push without that header is refused.
+// (gateway contract v0). A push or an LFS upload without that header is
+// refused.
 package smarthttp
 
 import (
@@ -95,13 +99,15 @@ type Pushes interface {
 }
 
 // Options configure a Server. Log, Layout, Git, Repos and Pushes are
-// required.
+// required. Without LFS, the Git LFS routes answer 404.
 type Options struct {
 	Log    *slog.Logger
 	Layout *storage.Layout
 	Git    *gitcmd.Runner
 	Repos  Repositories
 	Pushes Pushes
+	// LFS stores Git LFS objects (ADR 0019).
+	LFS LFSObjects
 	// Ready reports whether git-svc's dependencies are reachable; /readyz
 	// calls it. Nil means always ready.
 	Ready func(context.Context) error
@@ -117,6 +123,9 @@ type Options struct {
 	MaxGitOperations int
 	// ForcedCheckTimeout bounds finding the forced updates of a push.
 	ForcedCheckTimeout time.Duration
+	// MaxLFSTransfers bounds the LFS downloads and uploads that run at
+	// once; more get 503 instead of waiting.
+	MaxLFSTransfers int
 }
 
 // Server is git-svc's HTTP server.
@@ -127,6 +136,8 @@ type Server struct {
 
 	// gitSlots holds one token per running Git operation.
 	gitSlots chan struct{}
+	// lfsSlots holds one token per running LFS download or upload.
+	lfsSlots chan struct{}
 
 	// pushCtx bounds pushes instead of the request's context: once git has
 	// taken a push, the push completes and is recorded even if the client
@@ -156,6 +167,9 @@ func New(opts Options) (*Server, error) {
 	if opts.ForcedCheckTimeout <= 0 {
 		opts.ForcedCheckTimeout = DefaultForcedCheckTimeout
 	}
+	if opts.MaxLFSTransfers <= 0 {
+		opts.MaxLFSTransfers = DefaultMaxLFSTransfers
+	}
 	if err := installHooks(opts.Layout.HooksDir()); err != nil {
 		return nil, err
 	}
@@ -163,7 +177,7 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 
-	s := &Server{opts: opts, mux: http.NewServeMux(), gitSlots: make(chan struct{}, opts.MaxGitOperations)}
+	s := &Server{opts: opts, mux: http.NewServeMux(), gitSlots: make(chan struct{}, opts.MaxGitOperations), lfsSlots: make(chan struct{}, opts.MaxLFSTransfers)}
 	s.pushCtx, s.cancelPushes = context.WithCancel(context.Background())
 
 	s.mux.HandleFunc("GET /healthz", s.healthz)
@@ -171,6 +185,11 @@ func New(opts Options) (*Server, error) {
 	s.mux.HandleFunc("GET /{repo}/info/refs", s.infoRefs)
 	s.mux.HandleFunc("POST /{repo}/"+serviceUploadPack, s.rpc(serviceUploadPack))
 	s.mux.HandleFunc("POST /{repo}/"+serviceReceivePack, s.rpc(serviceReceivePack))
+	if opts.LFS != nil {
+		s.mux.HandleFunc("POST /{repo}/info/lfs/objects/batch", s.lfsBatch)
+		s.mux.HandleFunc("GET /{repo}/info/lfs/objects/{oid}", s.lfsDownload)
+		s.mux.HandleFunc("PUT /{repo}/info/lfs/objects/{oid}", s.lfsUpload)
+	}
 
 	s.http = &http.Server{
 		Handler:           s,

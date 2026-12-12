@@ -27,11 +27,14 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 	var invalid *repo.ValidationError
 	var refusal *merge.Refusal
 	var tooLarge *repo.TooLargeError
+	var lfsTooLarge *repo.LFSTooLargeError
 	switch {
 	case errors.As(err, &invalid):
 		return status.Error(codes.InvalidArgument, invalid.Error())
 	case errors.As(err, &tooLarge):
 		return status.Error(codes.ResourceExhausted, tooLarge.Error())
+	case errors.As(err, &lfsTooLarge):
+		return status.Error(codes.ResourceExhausted, lfsTooLarge.Error())
 	case errors.As(err, &refusal):
 		return refusalStatus(ctx, log, refusal)
 	case errors.Is(err, repo.ErrNotFound):
@@ -62,6 +65,14 @@ func toStatus(ctx context.Context, log *slog.Logger, err error) error {
 		return status.Error(codes.AlreadyExists, "the owner already has a repository with this name")
 	case errors.Is(err, repo.ErrFilesExist):
 		return status.Error(codes.AlreadyExists, "the repository already has its files")
+	case errors.Is(err, repo.ErrLFSObjectExists):
+		return status.Error(codes.AlreadyExists, "the repository already has this LFS object")
+	case errors.Is(err, repo.ErrNoFiles):
+		return status.Error(codes.FailedPrecondition, "the repository has no files; run RestoreBundle first")
+	case errors.Is(err, repo.ErrLFSObjectMissing):
+		// The object store lost an object: a backup must fail, not skip it.
+		log.ErrorContext(ctx, "LFS object missing", slog.String("err", err.Error()))
+		return status.Error(codes.DataLoss, "the repository does not have this LFS object")
 	case errors.Is(err, context.Canceled):
 		return status.Error(codes.Canceled, "request canceled")
 	case errors.Is(err, context.DeadlineExceeded):

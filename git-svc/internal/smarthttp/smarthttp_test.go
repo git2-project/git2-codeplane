@@ -609,6 +609,7 @@ func newTestEnv(t *testing.T, configure ...func(*Options)) *testEnv {
 		Git:    serverGit,
 		Repos:  env.repos,
 		Pushes: env.pushes,
+		LFS:    env.store,
 	}
 	for _, c := range configure {
 		c(&opts)
